@@ -1,0 +1,51 @@
+<div class="profile-card" (click)="$event.stopPropagation()">
+
+  <!-- ── Trigger button: avatar + name + email + chevron ─────────────────── -->
+  <button
+    type="button"
+    class="profile-card__trigger"
+    (click)="toggleDropdown($event)"
+    [attr.aria-expanded]="showDropdown()"
+    aria-haspopup="menu"
+    [title]="displayName()">
+
+    @if (avatarSrc() && !avatarImgError()) {
+      <img [src]="avatarSrc()!"
+           alt="Profile"
+           class="profile-card__avatar"
+           referrerpolicy="no-referrer"
+           (error)="avatarImgError.set(true)" />
+    } @else {
+      <span class="profile-card__initials">{{ initials() }}</span>
+    }
+
+    <div class="profile-card__info">
+      <span class="profile-card__name">{{ displayName() }}</span>
+      <span class="profile-card__email">{{ userEmail() }}</span>
+    </div>
+
+    <span class="material-icons profile-card__chevron">
+      {{ showDropdown() ? 'expand_less' : 'expand_more' }}
+    </span>
+  </button>
+
+  <!-- ── Dropdown: opens downward ─────────────────────────────────────────── -->
+  @if (showDropdown()) {
+  <div class="profile-card__dropdown" role="menu" @fadeDown>
+    <button class="profile-card__item" role="menuitem" (click)="goToProfile()">
+      <span class="material-icons">person</span>
+      <span>Profile</span>
+    </button>
+    <button class="profile-card__item" role="menuitem" (click)="goToSettings()">
+      <span class="material-icons">settings</span>
+      <span>Settings</span>
+    </button>
+    <div class="profile-card__divider"></div>
+    <button class="profile-card__item profile-card__item--danger" role="menuitem" (click)="doLogout()">
+      <span class="material-icons">logout</span>
+      <span>Logout</span>
+    </button>
+  </div>
+  }
+
+</div>

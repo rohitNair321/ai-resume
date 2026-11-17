@@ -1,0 +1,225 @@
+<section class="interview-panel">
+
+  <!-- ── Header ───────────────────────────────────────────────────── -->
+  <div class="panel-header">
+    <div class="badge-row">
+      <span class="phase-badge">
+        <span class="material-icons">psychology</span>
+        Interview Prep
+      </span>
+      <span class="live-badge">
+        <span class="live-dot"></span>
+        Live Session
+      </span>
+    </div>
+
+    <!-- Progress bar row -->
+    <div class="progress-header">
+      <div class="progress-header__text">
+        <h2 class="panel-title">Practice Questions</h2>
+        <span class="progress-header__count">
+          {{ answeredCount() }}/{{ totalCount() }} answered
+        </span>
+      </div>
+    </div>
+    <div class="progress-bar-wrap">
+      <div class="progress-bar"
+        [style.width.%]="totalCount() ? (answeredCount() / totalCount()) * 100 : 0">
+      </div>
+    </div>
+
+    <p class="panel-subtitle">
+      Type your answer and hit "Get Feedback" — our AI will coach you through each one.
+    </p>
+
+    <!-- Stats row -->
+    <div class="stats-row">
+      <div class="stat">
+        <span class="stat__value">{{ difficultyStats().total }}</span>
+        <span class="stat__label">Questions</span>
+      </div>
+      <div class="stat-div"></div>
+      <div class="stat">
+        <span class="stat__value diff--easy">{{ difficultyStats().easy }}</span>
+        <span class="stat__label">Easy</span>
+      </div>
+      <div class="stat-div"></div>
+      <div class="stat">
+        <span class="stat__value diff--medium">{{ difficultyStats().medium }}</span>
+        <span class="stat__label">Medium</span>
+      </div>
+      <div class="stat-div"></div>
+      <div class="stat">
+        <span class="stat__value diff--hard">{{ difficultyStats().hard }}</span>
+        <span class="stat__label">Hard</span>
+      </div>
+    </div>
+
+    <!-- Category filter chips -->
+    @if (categories().length > 2) {
+    <div class="category-filter">
+      @for (cat of categories(); track cat) {
+      <button class="cat-chip"
+        [class.cat-chip--active]="selectedCategory() === cat"
+        (click)="selectedCategory.set(cat)">
+        {{ cat === 'all' ? 'All Topics' : cat }}
+      </button>
+      }
+    </div>
+    }
+  </div>
+
+  <!-- ── Question Cards Grid ────────────────────────────────────── -->
+  <div class="questions-grid" [class.questions-grid--paywall]="isGuest && filteredIndices().length > GUEST_LIMIT">
+    @for (idx of filteredIndices(); track idx; let loopIdx = $index) {
+    @let q = _questions()[idx];
+    @let st = _state()[idx];
+    <div class="q-card"
+      [class.q-card--answered]="st.showFeedback"
+      [class.q-card--high]="st.feedback?.score >= 8"
+      [class.q-card--mid]="st.feedback?.score >= 5 && st.feedback?.score < 8"
+      [class.q-card--low]="st.feedback && st.feedback.score < 5"
+      [class.q-card--blurred]="isGuest && loopIdx >= GUEST_LIMIT"
+      [class.q-card--locked]="isGuest && loopIdx >= GUEST_LIMIT"
+      (click)="isGuest && loopIdx >= GUEST_LIMIT ? openAuthGate() : null">
+
+      <!-- Card header -->
+      <div class="q-card__head">
+        <span class="q-num">{{ idx + 1 }}</span>
+        <div class="q-meta">
+          @if (q.category) {
+          <span class="q-category">{{ q.category }}</span>
+          }
+        </div>
+        <div class="q-header-end">
+          @if (q.difficulty) {
+          <span class="q-diff" [class]="difficultyClass(q.difficulty)">{{ q.difficulty }}</span>
+          }
+          @if (st.showFeedback) {
+          <span class="q-done-badge material-icons">check_circle</span>
+          }
+        </div>
+      </div>
+
+      <!-- Question text -->
+      <p class="q-text">{{ q.question }}</p>
+
+      <!-- Hint (collapsible) -->
+      @if (q['followUp'] || q['expectedKeyPoints']?.length) {
+      <div class="hint-bar">
+        <button class="hint-toggle" (click)="toggleHint(idx)">
+          <span class="material-icons">tips_and_updates</span>
+          {{ st.showHint ? 'Hide hints' : 'Show hints' }}
+        </button>
+        @if (st.showHint) {
+        <div class="hint-content" @slideDown>
+          @if (q['expectedKeyPoints']?.length) {
+          <ul class="hint-list">
+            @for (point of q['expectedKeyPoints']; track $index) {
+            <li>{{ point }}</li>
+            }
+          </ul>
+          }
+          @if (q['followUp']) {
+          <p class="hint-followup"><strong>Follow-up:</strong> {{ q['followUp'] }}</p>
+          }
+        </div>
+        }
+      </div>
+      }
+
+      <!-- Answer area -->
+      <div class="q-answer-wrap">
+        <textarea
+          class="q-textarea"
+          placeholder="Write your answer here — think out loud, don't worry about perfection..."
+          [value]="st.answer"
+          (input)="updateAnswer(idx, $any($event.target).value)"
+          rows="4"
+          [disabled]="st.isSubmitting">
+        </textarea>
+        <div class="q-actions">
+          <span class="q-actions__hint">
+            @if (st.answer.trim()) {
+              {{ wordCount(st.answer) }} words
+            } @else {
+              Aim for 3-5 sentences
+            }
+          </span>
+          <button class="btn-evaluate"
+            [class.btn-evaluate--loading]="st.isSubmitting"
+            [disabled]="!st.answer.trim() || st.isSubmitting"
+            (click)="submitAnswer(idx)">
+            @if (st.isSubmitting) {
+              <div class="btn-spinner"></div>
+              Analyzing...
+            } @else {
+              <span class="material-icons">auto_awesome</span>
+              Get Feedback
+            }
+          </button>
+        </div>
+      </div>
+
+      <!-- Feedback — motivational tone -->
+      @if (st.showFeedback && st.feedback) {
+      <div class="feedback-card"
+        [class.feedback-card--great]="st.feedback.score >= 8"
+        [class.feedback-card--ok]="st.feedback.score >= 5 && st.feedback.score < 8"
+        [class.feedback-card--needs-work]="st.feedback.score < 5"
+        @slideDown>
+
+        <div class="feedback-card__header">
+          <span class="material-icons feedback-icon">
+            {{ st.feedback.score >= 8 ? 'celebration' : st.feedback.score >= 5 ? 'thumb_up' : 'tips_and_updates' }}
+          </span>
+          <span class="feedback-headline">
+            {{ st.feedback.score >= 8 ? 'Great answer!' : st.feedback.score >= 5 ? 'Good start — a little more would help' : 'Here\'s how to level this up' }}
+          </span>
+          <span class="score-badge" [class]="scoreColor(st.feedback.score)">
+            {{ st.feedback.score }}/10
+          </span>
+        </div>
+        <p class="feedback-card__text">{{ st.feedback.feedback }}</p>
+
+        @if (st.feedback.improvements?.length) {
+        <div class="feedback-tips">
+          <p class="feedback-tips__label">
+            <span class="material-icons">lightbulb</span>
+            {{ st.feedback.score >= 8 ? 'Things to keep doing:' : 'To make it stronger:' }}
+          </p>
+          <ul class="feedback-improvements">
+            @for (imp of st.feedback.improvements; track $index) {
+            <li>{{ imp }}</li>
+            }
+          </ul>
+        </div>
+        }
+
+      </div>
+      }
+
+    </div>
+    }
+  </div>
+
+  <!-- ── Guest Paywall ─────────────────────────────────────────────── -->
+  @if (isGuest && filteredIndices().length > GUEST_LIMIT) {
+  <div class="paywall-overlay">
+    <div class="paywall-card">
+      <span class="material-icons paywall-icon">lock</span>
+      <h3 class="paywall-title">{{ filteredIndices().length - GUEST_LIMIT }} more questions waiting</h3>
+      <p class="paywall-subtitle">
+        Sign up free to unlock all {{ filteredIndices().length }} interview questions,
+        AI-powered feedback, and your full resume analysis.
+      </p>
+      <button class="paywall-btn" (click)="openAuthGate()">
+        <span class="material-icons">person_add</span>
+        Sign up free — it takes 30 seconds
+      </button>
+      <button class="paywall-link" (click)="openAuthGate()">Already have an account? Sign in</button>
+    </div>
+  </div>
+  }
+
+</section>

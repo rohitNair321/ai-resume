@@ -1,0 +1,209 @@
+@if (!isAuthenticated()) {
+<app-auth-required featureName="Resume Builder" featureIcon="edit_document"
+  description="Sign in to build and export a professional resume, with AI-powered suggestions and live templates.">
+</app-auth-required>
+} @else if (isLoading()) {
+<div class="builder-loading">
+  <span class="material-icons spinning">sync</span>
+  <p>Preparing your resume builder…</p>
+</div>
+} @else if (errorMessage()) {
+<div class="builder-loading builder-error" role="alert">
+  <span class="material-icons">error_outline</span>
+  <p>{{ errorMessage() }}</p>
+  <div class="builder-error__actions">
+    @if (canRetryImport()) {
+      <button class="btn btn-primary" (click)="retryImport()">Retry import</button>
+    }
+    <button class="btn btn-ghost" (click)="startBlankResume()">Start with a blank resume</button>
+  </div>
+</div>
+} @else {
+<div class="builder">
+
+  <!-- Header bar -->
+  <div class="builder__header">
+    <button class="builder__back" routerLink="/home">
+      <span class="material-icons">arrow_back</span>
+      Back
+    </button>
+
+    <div class="builder__title-row">
+      <span class="material-icons">edit_document</span>
+      <span class="builder__doc-title">{{ document()?.title ?? 'Resume' }}</span>
+    </div>
+
+    <div class="builder__header-actions">
+      <!-- Save status -->
+      <span class="builder__save-status" [class]="'save-status--' + saveStatus()">
+        @switch (saveStatus()) {
+        @case ('saving') { <span class="material-icons spinning">sync</span> Saving… }
+        @case ('saved') { <span class="material-icons">check</span> Saved }
+        @case ('unsaved'){ <span class="material-icons">edit</span> Unsaved }
+        }
+      </span>
+
+      <!-- ATS Score button — inline in header -->
+      <button class="ats-header-btn"
+        [class.ats-header-btn--high]="(atsScore() ?? 0) >= 80"
+        [class.ats-header-btn--mid]="(atsScore() ?? 0) >= 60 && (atsScore() ?? 0) < 80"
+        [class.ats-header-btn--low]="(atsScore() ?? 0) > 0 && (atsScore() ?? 0) < 60"
+        [disabled]="isLoadingAts() || !document()" (click)="refreshAtsScore()" title="Check ATS score">
+        @if (isLoadingAts()) {
+          <span class="material-icons spinning" style="font-size:15px">sync</span>
+        } @else {
+          <span class="material-icons">fact_check</span>
+        }
+        {{ atsScore() !== null ? (atsScore() + '/100 ATS') : 'ATS Score' }}
+      </button>
+
+      <!-- Versions -->
+      <button class="btn btn-ghost btn-sm" (click)="loadVersions()">
+        <span class="material-icons">history</span>
+        Versions
+      </button>
+    </div>
+  </div>
+
+  <div class="builder__body">
+
+    <!-- Left: section nav + editor -->
+    <div class="builder__left">
+      <!-- Section nav -->
+      <nav class="section-nav">
+        @for (sec of navSections; track sec.key) {
+        <button class="section-nav__item" [class.section-nav__item--active]="activeSection() === sec.key"
+          (click)="activeSection.set(sec.key)">
+          <span class="material-icons">{{ sec.icon }}</span>
+          {{ sec.label }}
+          @if (sectionCompletions()[sec.key] > 0) {
+          <span class="section-nav__pct"
+            [class.section-nav__pct--full]="sectionCompletions()[sec.key] >= 100">
+            {{ sectionCompletions()[sec.key] }}%
+          </span>
+          }
+        </button>
+        }
+      </nav>
+
+      <!-- Section editors -->
+      <div class="section-editor">
+        @if (activeSection() === 'personalInfo') {
+          <app-personal-info-editor [data]="document()?.personalInfo ?? {}" (changed)="updateSection('personalInfo', $event)" />
+        }
+        @if (activeSection() === 'summary') {
+          <app-summary-editor
+            [data]="document()?.summary ?? {}"
+            [canUndo]="summaryBeforeEnhance() !== null"
+            (changed)="updateSection('summary', $event)"
+            (enhance)="enhanceSummaryFromTone($event)"
+            (undo)="undoSummaryEnhancement()" />
+        }
+        @if (activeSection() === 'experience') {
+          <app-experience-editor [data]="document()?.experience ?? []" (changed)="updateSection('experience', $event)" (enhanceBullet)="enhanceBulletFromEditor($event)" />
+        }
+        @if (activeSection() === 'education') {
+          <app-education-editor [data]="document()?.education ?? []" (changed)="updateSection('education', $event)" />
+        }
+        @if (activeSection() === 'skills') {
+          <app-skills-editor [data]="document()?.skills ?? []" (changed)="updateSection('skills', $event)" (suggest)="suggestSkills()" />
+        }
+        @if (activeSection() === 'certifications') {
+          <app-certifications-editor [data]="document()?.certifications ?? []" (changed)="updateSection('certifications', $event)" />
+        }
+        @if (activeSection() === 'projects') {
+          <app-projects-editor [data]="document()?.projects ?? []" (changed)="updateSection('projects', $event)" />
+        }
+        @if (activeSection() === 'languages') {
+          <app-languages-editor [data]="document()?.languages ?? []" (changed)="updateSection('languages', $event)" />
+        }
+        @if (activeSection() === 'customSections') {
+          <app-custom-section-editor [data]="document()?.customSections ?? []" (changed)="updateSection('customSections', $event)" />
+        }
+
+      </div>
+    </div>
+
+    <!-- Right: compact template strip → color picker → live preview → export bar -->
+    <div class="builder__right">
+
+      <!-- ① Compact template strip (horizontal scroll) -->
+      <div class="template-selector__row">
+        <span class="template-selector__label">Template</span>
+        <app-template-selector
+          [selected]="activeTemplate()"
+          [accent]="colorScheme()"
+          (templateChange)="switchTemplate($event)">
+        </app-template-selector>
+      </div>
+
+      <!-- ② Accent color picker bar -->
+      <div class="preview-color-bar">
+        <span class="color-picker__label">Accent</span>
+        <div class="color-swatches">
+          @for (c of ACCENT_COLORS; track c) {
+          <button class="color-swatch" [class.color-swatch--active]="colorScheme() === c"
+            [style.background]="c" (click)="setColorScheme(c)" [title]="c"></button>
+          }
+          <input type="color" class="color-swatch-custom" [value]="colorScheme()"
+            (change)="setColorScheme($any($event.target).value)" title="Custom color">
+        </div>
+      </div>
+
+      <!-- ③ Live preview — fills remaining height -->
+      <div class="preview-area">
+        <div class="resume-preview-wrapper">
+          @if (previewDocument(); as doc) {
+            <app-resume-preview [document]="doc"></app-resume-preview>
+          }
+        </div>
+      </div>
+
+      <!-- ④ Export bar at bottom -->
+      <div class="export-bar">
+        <button class="btn btn-export" [disabled]="!!isExporting()" (click)="export('pdf')">
+          <span class="material-icons">picture_as_pdf</span>
+          {{ isExporting() === 'pdf' ? 'Exporting…' : 'PDF' }}
+        </button>
+        <button class="btn btn-export" [disabled]="!!isExporting()" (click)="export('docx')">
+          <span class="material-icons">description</span>
+          {{ isExporting() === 'docx' ? 'Exporting…' : 'DOCX' }}
+        </button>
+        <button class="btn btn-export btn-export--naukri" [disabled]="!!isExporting()" (click)="export('naukri')">
+          <span class="material-icons">work</span>
+          {{ isExporting() === 'naukri' ? 'Exporting…' : 'Naukri DOCX' }}
+        </button>
+      </div>
+
+    </div>
+  </div>
+
+  <!-- Version history drawer -->
+  @if (showVersions()) {
+  <div class="versions-drawer" @fadeIn>
+    <div class="versions-drawer__header">
+      <h4>Version History</h4>
+      <button class="btn-ghost-xs" (click)="showVersions.set(false)">
+        <span class="material-icons">close</span>
+      </button>
+    </div>
+    <div class="versions-list">
+      @for (v of versions(); track v.id) {
+      <div class="version-item">
+        <div class="version-item__info">
+          <span class="version-item__num">v{{ v.versionNumber }}</span>
+          @if (v.label) { <span class="version-item__label">{{ v.label }}</span> }
+          <span class="version-item__date">{{ v.createdAt | date:'MMM d, h:mm a' }}</span>
+        </div>
+        <button class="btn btn-ghost btn-sm" (click)="restoreVersion(v.id)">Restore</button>
+      </div>
+      }
+      @if (!versions().length) {
+      <p class="versions-empty">No versions saved yet. Versions are created every 5 auto-saves.</p>
+      }
+    </div>
+  </div>
+  }
+
+</div>
+}

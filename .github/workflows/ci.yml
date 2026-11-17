@@ -1,0 +1,38 @@
+name: CI
+
+on:
+  push:
+    branches: [main, "feature/**"]
+  pull_request:
+
+jobs:
+  backend:
+    name: Backend build + tests
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend/ResumeAnalyzer.Api
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+
+      # Building/testing the test project transitively restores + builds the API project.
+      - name: Restore
+        run: dotnet restore ResumeAnalyzer.Api.Tests/ResumeAnalyzer.Api.Tests.csproj
+
+      - name: Build
+        run: dotnet build ResumeAnalyzer.Api.Tests/ResumeAnalyzer.Api.Tests.csproj --no-restore -c Release
+
+      - name: Test
+        run: dotnet test ResumeAnalyzer.Api.Tests/ResumeAnalyzer.Api.Tests.csproj --no-build -c Release --logger "trx;LogFileName=test-results.trx"
+
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-results
+          path: backend/ResumeAnalyzer.Api/ResumeAnalyzer.Api.Tests/TestResults/*.trx
+          if-no-files-found: ignore

@@ -1,0 +1,31 @@
+@if (isAuthenticated()) {
+<div class="nb">
+  <button class="nb__btn" (click)="toggle()" [title]="unread() ? unread() + ' new' : 'Notifications'" aria-label="Notifications">
+    <span class="material-icons">notifications</span>
+    @if (unread() > 0) { <span class="nb__badge">{{ unread() }}</span> }
+  </button>
+
+  @if (open()) {
+  <div class="nb__panel" @drop>
+    <div class="nb__head"><span>Notifications</span></div>
+
+    @if (notes().length === 0) {
+    <div class="nb__empty"><span class="material-icons">check_circle</span> You're all caught up.</div>
+    } @else {
+    <div class="nb__list">
+      @for (n of notes(); track n.id) {
+      <button class="nb__item nb__item--{{ n.level }}" [class.nb__item--clickable]="n.route" (click)="goTo(n)">
+        <span class="material-icons nb__item-icon">{{ n.icon }}</span>
+        <span class="nb__item-body">
+          <span class="nb__item-title">{{ n.title }}</span>
+          <span class="nb__item-text">{{ n.body }}</span>
+        </span>
+        @if (n.route) { <span class="material-icons nb__item-go">chevron_right</span> }
+      </button>
+      }
+    </div>
+    }
+  </div>
+  }
+</div>
+}

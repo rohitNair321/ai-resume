@@ -1,0 +1,175 @@
+<div class="auth-shell">
+
+  <!-- ── Left: Branding panel ──────────────────────────────────────────── -->
+  <div class="auth-panel auth-panel--brand">
+    <div class="brand-logo">
+      <span class="material-icons brand-logo__icon">psychology</span>
+      <span class="brand-logo__name">PrepAI</span>
+    </div>
+
+    <div class="brand-headline">
+      <h2>Start your career journey</h2>
+      <p>Join thousands of job seekers using AI to land their next role faster.</p>
+    </div>
+
+    <ul class="brand-features">
+      <li><span class="material-icons">check_circle</span> Free forever — no credit card needed</li>
+      <li><span class="material-icons">check_circle</span> AI resume analysis in seconds</li>
+      <li><span class="material-icons">check_circle</span> 20 tailored interview questions per role</li>
+      <li><span class="material-icons">check_circle</span> Job tracker &amp; outreach in one place</li>
+    </ul>
+
+    <div class="brand-trust">
+      <span class="material-icons">lock</span>
+      <span>Your data stays private. Local AI by default.</span>
+    </div>
+  </div>
+
+  <!-- ── Right: Form panel ─────────────────────────────────────────────── -->
+  <div class="auth-panel auth-panel--form">
+    <div class="auth-card">
+
+      <div class="auth-card__header">
+        <h1 class="auth-card__title">Create your account</h1>
+        <p class="auth-card__sub">Free to get started · No credit card required</p>
+      </div>
+
+      @if (error()) {
+      <div class="auth-error">
+        <span class="material-icons">error_outline</span>
+        {{ error() }}
+      </div>
+      }
+
+      <!-- Google -->
+      <button type="button" class="btn-google" (click)="onGoogleSignUp()" [disabled]="isLoading()">
+        <svg class="btn-google__icon" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+          <path d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" fill="#4285F4"/>
+          <path d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" fill="#34A853"/>
+          <path d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l3.66-2.84z" fill="#FBBC05"/>
+          <path d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z" fill="#EA4335"/>
+        </svg>
+        Continue with Google
+      </button>
+
+      <div class="auth-divider"><span>or sign up with email</span></div>
+
+      <form [formGroup]="form" (ngSubmit)="onSubmit()" novalidate class="auth-form">
+
+        <!-- Full name -->
+        <div class="form-field" [class.invalid]="name?.invalid && name?.touched">
+          <label for="name">Full name</label>
+          <div class="input-wrapper">
+            <span class="material-icons input-icon">person_outline</span>
+            <input id="name" type="text" formControlName="name"
+              placeholder="Rohit Nair" autocomplete="name" />
+          </div>
+          @if (name?.errors && name?.touched) {
+          <p class="field-error">
+            @if (name?.errors?.['required']) { Name is required }
+            @else if (name?.errors?.['minlength']) { At least 2 characters }
+          </p>
+          }
+        </div>
+
+        <!-- Email -->
+        <div class="form-field" [class.invalid]="email?.invalid && email?.touched">
+          <label for="email">Email address</label>
+          <div class="input-wrapper">
+            <span class="material-icons input-icon">mail_outline</span>
+            <input id="email" type="email" formControlName="email"
+              placeholder="name@example.com" autocomplete="email" />
+          </div>
+          @if (email?.errors && email?.touched) {
+          <p class="field-error">
+            @if (email?.errors?.['required']) { Email is required }
+            @else if (email?.errors?.['email']) { Enter a valid email address }
+          </p>
+          }
+        </div>
+
+        <!-- Password -->
+        <div class="form-field" [class.invalid]="password?.invalid && password?.touched">
+          <label for="password">Password</label>
+          <div class="input-wrapper">
+            <span class="material-icons input-icon">lock_outline</span>
+            <input id="password" [type]="showPassword ? 'text' : 'password'"
+              formControlName="password" placeholder="Min. 8 characters"
+              autocomplete="new-password" />
+            <button type="button" class="input-toggle" (click)="showPassword = !showPassword" tabindex="-1">
+              <span class="material-icons">{{ showPassword ? 'visibility_off' : 'visibility' }}</span>
+            </button>
+          </div>
+
+          <!-- Strength bar — only show while field has a value -->
+          @if (password?.value) {
+          <div class="strength-bar">
+            <div class="strength-bar__track">
+              <div class="strength-bar__fill strength-bar__fill--{{ strengthClass() }}"
+                [style.width.%]="[0, 33, 66, 100][passwordStrength()]">
+              </div>
+            </div>
+            <span class="strength-bar__label strength-bar__label--{{ strengthClass() }}">
+              {{ strengthLabel() }}
+            </span>
+          </div>
+          }
+
+          @if (password?.errors && password?.touched) {
+          <p class="field-error">
+            @if (password?.errors?.['required']) { Password is required }
+            @else if (password?.errors?.['minlength']) { Minimum 8 characters }
+          </p>
+          }
+        </div>
+
+        <!-- Confirm password -->
+        <div class="form-field"
+          [class.invalid]="confirmPassword?.touched && form.hasError('passwordMismatch')">
+          <label for="confirmPassword">Confirm password</label>
+          <div class="input-wrapper">
+            <span class="material-icons input-icon">lock_outline</span>
+            <input id="confirmPassword" [type]="showConfirm ? 'text' : 'password'"
+              formControlName="confirmPassword" placeholder="Repeat your password"
+              autocomplete="new-password" />
+            <button type="button" class="input-toggle" (click)="showConfirm = !showConfirm" tabindex="-1">
+              <span class="material-icons">{{ showConfirm ? 'visibility_off' : 'visibility' }}</span>
+            </button>
+          </div>
+          @if (confirmPassword?.touched && form.hasError('passwordMismatch')) {
+          <p class="field-error">Passwords do not match</p>
+          }
+          @if (confirmPassword?.touched && !form.hasError('passwordMismatch') && confirmPassword?.value) {
+          <p class="field-match">
+            <span class="material-icons">check_circle</span> Passwords match
+          </p>
+          }
+        </div>
+
+        <!-- Submit -->
+        <button type="submit" class="btn-submit" [disabled]="isLoading() || passwordStrength() < 3">
+          @if (isLoading()) {
+          <span class="btn-spinner"></span>
+          } @else {
+          Create free account
+          }
+        </button>
+
+        <p class="terms-notice">
+          By creating an account, you agree to our
+          <a href="javascript:void(0)" class="terms-link">Terms of Service</a>
+          and
+          <a href="javascript:void(0)" class="terms-link">Privacy Policy</a>.
+        </p>
+
+      </form>
+
+      <p class="auth-footer">
+        Already have an account?
+        <a routerLink="/auth/login" class="auth-link">Sign in</a>
+      </p>
+
+    </div>
+  </div>
+
+</div>

@@ -1,0 +1,134 @@
+<div class="gap-panel" @fadeUp>
+
+  <!-- Loading skeleton -->
+  <div *ngIf="isLoading" class="gap-panel__loading">
+    <div class="skeleton skeleton--title"></div>
+    <div class="skeleton skeleton--text"></div>
+    <div class="skeleton skeleton--text short"></div>
+    <div class="skeleton-grid">
+      <div *ngFor="let i of [1,2,3]" class="skeleton skeleton--card"></div>
+    </div>
+  </div>
+
+  <!-- Empty state -->
+  <div *ngIf="!isLoading && !gapAnalysis" class="gap-panel__empty">
+    <span class="material-icons">analytics</span>
+    <h3>Gap analysis not available</h3>
+    <p>Run a new analysis to see your skill gaps.</p>
+  </div>
+
+  <!-- Content -->
+  <ng-container *ngIf="!isLoading && gapAnalysis">
+
+    <!-- Header: score ring + summary -->
+    <div class="gap-panel__header">
+      <div class="score-ring" [title]="'Interview readiness: ' + readinessScore() + '%'">
+        <svg viewBox="0 0 100 100" width="80" height="80">
+          <circle cx="50" cy="50" r="44" class="ring-bg" />
+          <circle
+            cx="50" cy="50" r="44"
+            class="ring-fill"
+            [style.stroke]="scoreColor()"
+            [style.stroke-dashoffset]="scoreDashOffset()"
+            stroke-dasharray="276.46"
+            transform="rotate(-90 50 50)"
+          />
+        </svg>
+        <div class="score-ring__label">
+          <span class="score-ring__value" [style.color]="scoreColor()">{{ readinessScore() }}</span>
+          <span class="score-ring__unit">/ 100</span>
+        </div>
+      </div>
+
+      <div class="gap-panel__summary">
+        <h2 class="gap-panel__title">
+          <span class="material-icons">analytics</span>
+          Skill Gap Analysis
+        </h2>
+        <p class="gap-panel__description">{{ summary() }}</p>
+        <div class="gap-panel__meta">
+          <span class="meta-chip meta-chip--blocking">
+            {{ blocking().length }} blocking skill{{ blocking().length !== 1 ? 's' : '' }}
+          </span>
+          <span class="meta-chip meta-chip--nice">
+            {{ niceToHave().length }} nice-to-have{{ niceToHave().length !== 1 ? 's' : '' }}
+          </span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Blocking skills -->
+    <section *ngIf="blocking().length > 0" class="gap-section">
+      <h3 class="gap-section__title">
+        <span class="material-icons gap-section__icon gap-section__icon--block">block</span>
+        Blocking Skills
+        <span class="gap-section__subtitle">— fix these to pass screening</span>
+      </h3>
+      <div class="skill-cards">
+        <div
+          *ngFor="let skill of blocking()"
+          class="skill-card skill-card--blocking"
+          [class.skill-card--expanded]="expandedSkill() === skill.skill"
+          (click)="toggleSkill(skill.skill)"
+        >
+          <div class="skill-card__header">
+            <div class="skill-card__name-row">
+              <span class="material-icons skill-card__icon">warning</span>
+              <span class="skill-card__name">{{ skill.skill }}</span>
+              <span class="priority-badge" [class]="priorityClass(skill.priority)">
+                {{ priorityLabel(skill.priority) }}
+              </span>
+            </div>
+            <span class="material-icons skill-card__chevron">
+              {{ expandedSkill() === skill.skill ? 'expand_less' : 'expand_more' }}
+            </span>
+          </div>
+          <div *ngIf="expandedSkill() === skill.skill" class="skill-card__body">
+            <p class="skill-card__reason">{{ skill.reason }}</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Nice-to-have skills -->
+    <section *ngIf="niceToHave().length > 0" class="gap-section">
+      <h3 class="gap-section__title">
+        <span class="material-icons gap-section__icon gap-section__icon--nice">star_border</span>
+        Nice-to-Have
+        <span class="gap-section__subtitle">— strengthen your application</span>
+      </h3>
+      <div class="skill-chips">
+        <div
+          *ngFor="let skill of niceToHave()"
+          class="skill-chip skill-chip--nice"
+          [class.skill-chip--expanded]="expandedSkill() === skill.skill"
+          (click)="toggleSkill(skill.skill)"
+        >
+          <span class="material-icons">add_circle_outline</span>
+          <span>{{ skill.skill }}</span>
+          <div *ngIf="expandedSkill() === skill.skill" class="skill-chip__tooltip">
+            {{ skill.reason }}
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- CTA -->
+    <div class="gap-panel__cta">
+      <ng-container *ngIf="!hasPractice(); else continuePractice">
+        <button class="btn btn--primary" (click)="onStartPractice()">
+          <span class="material-icons">school</span>
+          Start Gap Practice
+        </button>
+        <p class="cta-hint">Practice questions targeting your blocking skills — AI evaluates each answer</p>
+      </ng-container>
+      <ng-template #continuePractice>
+        <button class="btn btn--secondary" (click)="onContinuePractice()">
+          <span class="material-icons">play_circle</span>
+          Continue Practice Session
+        </button>
+      </ng-template>
+    </div>
+
+  </ng-container>
+</div>

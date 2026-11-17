@@ -1,0 +1,186 @@
+<div class="cmp-page" @fadeUp>
+
+  <!-- ── Header ─────────────────────────────────────────────────────── -->
+  <div class="cmp-header">
+    <div>
+      <h1 class="cmp-title">Compare Job Descriptions</h1>
+      <p class="cmp-sub">Score your resume against up to 5 target roles and see one combined skill-gap heatmap.</p>
+    </div>
+  </div>
+
+  @if (!isAuthenticated()) {
+  <app-auth-required
+    featureName="Multi-JD Comparison"
+    featureIcon="grid_view"
+    description="Sign in to compare your resume against several target roles at once.">
+  </app-auth-required>
+  }
+
+  @if (isAuthenticated()) {
+
+  <!-- ══════════════════════════════════════════════ INPUT VIEW ── -->
+  @if (!result()) {
+
+    @if (resumeOptions().length === 0) {
+    <div class="cmp-empty">
+      <span class="material-icons">description</span>
+      <p>You need at least one analysed resume first. Run an analysis, then come back to compare roles.</p>
+      <button class="cta-btn" (click)="goHome()">
+        <span class="material-icons">rocket_launch</span>
+        Run an analysis
+      </button>
+    </div>
+    }
+
+    @if (resumeOptions().length > 0) {
+    <div class="cmp-form">
+
+      <!-- Resume picker -->
+      <div class="field">
+        <label class="field-label">Resume</label>
+        <select class="field-select" [ngModel]="selectedResumeId()"
+          (ngModelChange)="selectedResumeId.set($event)">
+          @for (opt of resumeOptions(); track opt.resumeId) {
+          <option [value]="opt.resumeId">{{ opt.label }}</option>
+          }
+        </select>
+      </div>
+
+      <!-- JD inputs -->
+      <div class="jd-list">
+        @for (jd of jds(); track $index) {
+        <div class="jd-card" @fadeUp>
+          <div class="jd-card-head">
+            <input class="jd-label" type="text" [ngModel]="jd.label"
+              (ngModelChange)="updateLabel($index, $event)"
+              [placeholder]="'Role ' + ($index + 1) + ' label (e.g. Frontend @ Acme)'" />
+            @if (jds().length > 1) {
+            <button class="jd-remove" (click)="removeJd($index)" title="Remove">
+              <span class="material-icons">close</span>
+            </button>
+            }
+          </div>
+          <textarea class="jd-text" [ngModel]="jd.text"
+            (ngModelChange)="updateText($index, $event)"
+            rows="5" placeholder="Paste the job description here…"></textarea>
+        </div>
+        }
+      </div>
+
+      <div class="cmp-actions">
+        @if (jds().length < MAX_JDS) {
+        <button class="ghost-btn" (click)="addJd()">
+          <span class="material-icons">add</span>
+          Add another JD
+        </button>
+        }
+        <button class="cta-btn" [disabled]="!canCompare()" (click)="compare()">
+          <span class="material-icons">grid_view</span>
+          Compare {{ filledJds().length }} role{{ filledJds().length === 1 ? '' : 's' }}
+        </button>
+      </div>
+
+      @if (error()) {
+      <div class="cmp-error">
+        <span class="material-icons">error_outline</span>
+        {{ error() }}
+      </div>
+      }
+
+      @if (isLoading()) {
+      <div class="cmp-loading">
+        <div class="c-spinner"></div>
+        <p>Scoring your resume against each role… this can take a moment.</p>
+      </div>
+      }
+
+    </div>
+    }
+
+  }
+
+  <!-- ══════════════════════════════════════════════ RESULT VIEW ── -->
+  @if (result()) {
+  <div class="cmp-result" @fadeUp>
+
+    <div class="result-bar">
+      <button class="ghost-btn" (click)="reset()">
+        <span class="material-icons">arrow_back</span>
+        New comparison
+      </button>
+      <div class="avg-chip" [class]="scoreClass(result()!.avgMatchScore)">
+        Avg match {{ result()!.avgMatchScore }}%
+      </div>
+    </div>
+
+    <!-- Per-JD score cards -->
+    <div class="job-cards">
+      @for (job of result()!.jobs; track $index) {
+      <div class="job-card" @fadeUp>
+        <div class="job-card-head">
+          <p class="job-label" [title]="job.label">{{ job.label }}</p>
+          <span class="job-score" [class]="scoreClass(job.matchScore)">{{ job.matchScore }}%</span>
+        </div>
+        <div class="job-counts">
+          <span class="count count--have"><span class="material-icons">check</span>{{ job.matchedCount }} matched</span>
+          <span class="count count--gap"><span class="material-icons">priority_high</span>{{ job.missingCount }} missing</span>
+        </div>
+        @if (job.summary) { <p class="job-summary">{{ job.summary }}</p> }
+      </div>
+      }
+    </div>
+
+    <!-- Skill-gap heatmap -->
+    <div class="heatmap-card">
+      <div class="heatmap-head">
+        <div>
+          <p class="heatmap-title">Skill-gap heatmap</p>
+          <p class="heatmap-sub">Rows are ranked by unmet demand — the skills at the top unlock the most roles.</p>
+        </div>
+        <div class="legend">
+          <span class="legend-item"><span class="swatch cell--have"></span>Have</span>
+          <span class="legend-item"><span class="swatch cell--gap"></span>Missing</span>
+          <span class="legend-item"><span class="swatch cell--nice"></span>Nice-to-have</span>
+          <span class="legend-item"><span class="swatch cell--na"></span>Not required</span>
+        </div>
+      </div>
+
+      <div class="heatmap-scroll">
+        <table class="heatmap">
+          <thead>
+            <tr>
+              <th class="th-skill">Skill</th>
+              @for (job of result()!.jobs; track $index) {
+              <th class="th-job" [title]="job.label">{{ job.label }}</th>
+              }
+            </tr>
+          </thead>
+          <tbody>
+            @for (row of result()!.skills; track row.skill) {
+            <tr>
+              <td class="td-skill">
+                <span class="skill-name">{{ row.skill }}</span>
+                <span class="skill-demand" [class.demand--gap]="row.gapCount > 0">
+                  {{ row.haveCount }}/{{ row.demand }}
+                </span>
+              </td>
+              @for (st of row.statuses; track $index) {
+              <td class="td-cell">
+                <span class="cell" [class]="cellClass(st)">
+                  @if (cellIcon(st)) { <span class="material-icons">{{ cellIcon(st) }}</span> }
+                </span>
+              </td>
+              }
+            </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+  </div>
+  }
+
+  }
+
+</div>

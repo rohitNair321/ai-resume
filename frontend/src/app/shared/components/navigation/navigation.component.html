@@ -1,0 +1,81 @@
+<nav
+  class="nav-bar"
+  [class.nav-bar--navbar]="config?.appConfiguration?.type === 'navbar'"
+  [class.nav-bar--sidebar]="config?.appConfiguration?.type === 'sidebar'"
+  [attr.data-collapsed]="config?.appConfiguration?.collapsed"
+  [attr.data-mobile]="config?.appConfiguration?.isMobile"
+  role="navigation"
+  aria-label="Top navigation">
+
+  <div class="nav-bar__inner container-fluid d-flex align-items-center px-3 px-md-4">
+
+    @if (config?.appConfiguration?.type === 'sidebar') {
+    <button
+      class="nav-bar__icon-btn nav-bar__hamburger"
+      (click)="toggleMenu()"
+      [attr.aria-expanded]="!config?.appConfiguration?.collapsed"
+      aria-label="Toggle sidebar">
+      <span class="material-icons">{{ config?.appConfiguration?.collapsed ? 'menu' : 'menu_open' }}</span>
+    </button>
+    }
+
+    <a routerLink="/home" class="nav-bar__brand text-decoration-none">
+      <div class="logo-mark">
+        <span class="material-icons">eco</span>
+      </div>
+      <span class="logo-name">PrepAI <span class="logo-name--ai">Studio</span></span>
+    </a>
+
+    @if (!config?.appConfiguration?.isMobile && config?.appConfiguration?.type === 'navbar') {
+    <ul class="nav-bar__menu-list list-unstyled mb-0 ms-4">
+      @for (item of menuItems(); track item.key || item.label) {
+      <li>
+        @if (item.routerLink && item.isHide) {
+        <a [routerLink]="item.routerLink" class="nav-bar__link" routerLinkActive="active">{{ item.label }}</a>
+        } @else if (item.href) {
+        <a [href]="item.href" class="nav-bar__link">{{ item.label }}</a>
+        } @else if (item.action) {
+        <button class="nav-bar__pill-action" (click)="onMenuItemClick(item)">{{ item.label }}</button>
+        }
+      </li>
+      }
+    </ul>
+    }
+
+    <!-- Auth actions only shown in topbar when navPlacement = 'topbar' -->
+    @if (navPlacement() === 'topbar') {
+    <div class="nav-bar__actions ms-auto">
+      <app-notification-bell></app-notification-bell>
+
+      <button
+        class="nav-bar__theme-toggle"
+        (click)="themeService.toggleDarkMode()"
+        [title]="themeService.isDark() ? 'Light Mode' : 'Dark Mode'"
+        aria-label="Toggle theme">
+        <span class="material-icons">{{ themeService.isDark() ? 'light_mode' : 'dark_mode' }}</span>
+      </button>
+
+      @if (!isAuthenticated()) {
+        <button class="nav-bar__auth-btn nav-bar__auth-btn--login"
+          (click)="router.navigate(['/auth/login'])" aria-label="Login">
+          <span class="material-icons">login</span>
+          <span class="nav-bar__auth-label">Login</span>
+        </button>
+        <button class="nav-bar__auth-btn nav-bar__auth-btn--register"
+          (click)="router.navigate(['/auth/register'])" aria-label="Register">
+          <span class="material-icons">person_add</span>
+          <span class="nav-bar__auth-label">Sign Up</span>
+        </button>
+      }
+
+      @if (config?.appConfiguration?.showUserProfileView && isAuthenticated()) {
+      <app-profile-menu></app-profile-menu>
+      }
+    </div>
+    } @else {
+    <!-- Spacer when sidebar handles auth -->
+    <div class="ms-auto"></div>
+    }
+
+  </div>
+</nav>

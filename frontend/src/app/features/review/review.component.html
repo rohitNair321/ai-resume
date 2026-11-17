@@ -1,0 +1,137 @@
+<div class="rev-page" @fadeUp>
+
+  <!-- ── Header ─────────────────────────────────────────────────────── -->
+  <div class="rev-header">
+    <div>
+      <h1 class="rev-title">Review Queue</h1>
+      <p class="rev-sub">Questions you scored below 6 on, resurfaced after a spacing gap so they actually stick.</p>
+    </div>
+    @if (isAuthenticated() && !isLoading()) {
+    <button class="icon-btn" (click)="reload()" title="Refresh"><span class="material-icons">refresh</span></button>
+    }
+  </div>
+
+  @if (!isAuthenticated()) {
+  <app-auth-required
+    featureName="Review Queue"
+    featureIcon="repeat"
+    description="Sign in to resurface the interview questions you struggled with and lock them in over time.">
+  </app-auth-required>
+  }
+
+  @if (isAuthenticated()) {
+
+  <!-- Spacing-window selector -->
+  <div class="rev-controls">
+    <span class="ctrl-label">Resurface after</span>
+    <div class="day-chips">
+      @for (d of DAY_OPTIONS; track d) {
+      <button class="day-chip" [class.day-chip--active]="days() === d" (click)="setDays(d)">
+        {{ d }}d
+      </button>
+      }
+    </div>
+    @if (queue()) {
+    <span class="rev-counts">
+      <b>{{ visibleItems().length }}</b> due
+      @if (queue()!.upcomingCount > 0) { · {{ queue()!.upcomingCount }} building }
+    </span>
+    }
+  </div>
+
+  @if (isLoading()) {
+  <div class="rev-loading"><div class="r-spinner"></div><p>Loading your review queue…</p></div>
+  }
+
+  @if (error() && !isLoading()) {
+  <div class="rev-error"><span class="material-icons">error_outline</span>{{ error() }}</div>
+  }
+
+  @if (!isLoading() && queue()) {
+
+    @if (visibleItems().length === 0) {
+    <div class="rev-empty">
+      <span class="material-icons">task_alt</span>
+      <p>Nothing due for review right now. Weak answers reappear here after your chosen spacing gap.</p>
+      <button class="cta-btn" (click)="goPractice()">
+        <span class="material-icons">psychology</span>
+        Practice a mock interview
+      </button>
+    </div>
+    }
+
+    <div class="rev-list">
+      @for (item of visibleItems(); track item.question) {
+      <div class="rev-card" @fadeUp
+        [class.rev-card--mastered]="cardState(item.question).result?.mastered">
+
+        <!-- Card head -->
+        <button class="rev-card-head" (click)="toggle(item.question)">
+          <div class="rev-card-main">
+            <div class="rev-badges">
+              @if (item.skill) { <span class="chip chip--skill">{{ item.skill }}</span> }
+              <span class="chip chip--src">{{ sourceLabel(item.source) }}</span>
+              <span class="chip chip--ago">{{ item.daysAgo }}d ago</span>
+            </div>
+            <p class="rev-question">{{ item.question }}</p>
+          </div>
+          <div class="rev-card-side">
+            <span class="last-score" [class]="scoreClass(item.lastScore)">{{ item.lastScore }}/10</span>
+            <span class="material-icons chevron"
+              [class.chevron--open]="expandedKey() === item.question">expand_more</span>
+          </div>
+        </button>
+
+        <!-- Expanded re-attempt -->
+        @if (expandedKey() === item.question) {
+        <div class="rev-card-body" @fadeUp>
+          @if (item.lastFeedback) {
+          <p class="last-feedback"><span class="material-icons">history</span>{{ item.lastFeedback }}</p>
+          }
+
+          <textarea class="rev-answer" rows="4"
+            [ngModel]="cardState(item.question).answer"
+            (ngModelChange)="updateAnswer(item.question, $event)"
+            placeholder="Answer again — try to cover what you missed last time…"></textarea>
+
+          <div class="rev-actions">
+            <button class="cta-btn" [disabled]="cardState(item.question).submitting || !cardState(item.question).answer.trim()"
+              (click)="submit(item)">
+              @if (cardState(item.question).submitting) {
+              <span class="r-spinner r-spinner--sm"></span> Evaluating…
+              } @else {
+              <span class="material-icons">grading</span> Submit answer
+              }
+            </button>
+          </div>
+
+          @if (cardState(item.question).result; as res) {
+          <div class="rev-result" [class.rev-result--pass]="res.mastered" @fadeUp>
+            <div class="result-head">
+              <span class="result-score" [class]="scoreClass(res.score)">{{ res.score }}/10</span>
+              @if (res.mastered) {
+              <span class="result-tag result-tag--pass"><span class="material-icons">check_circle</span>Mastered — clearing it</span>
+              } @else {
+              <span class="result-tag"><span class="material-icons">refresh</span>Still below 6 — it'll come back around</span>
+              }
+            </div>
+            <p class="result-feedback">{{ res.feedback }}</p>
+            @if (res.improvedAnswer) {
+            <div class="model-answer">
+              <p class="model-label">Model answer</p>
+              <p class="model-text">{{ res.improvedAnswer }}</p>
+            </div>
+            }
+          </div>
+          }
+        </div>
+        }
+      </div>
+      }
+    </div>
+
+  }
+
+  }
+
+</div>

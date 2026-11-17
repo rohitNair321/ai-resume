@@ -1,0 +1,23 @@
+<div class="auth-required" @fadeUp>
+  <div class="auth-required__card">
+    <div class="auth-required__icon-wrap">
+      <span class="material-icons auth-required__icon">{{ featureIcon }}</span>
+    </div>
+
+    <h2 class="auth-required__title">Sign in to access {{ featureName }}</h2>
+    <p class="auth-required__desc">{{ description }}</p>
+
+    <div class="auth-required__actions">
+      <button class="auth-required__btn auth-required__btn--primary" (click)="goToRegister()">
+        <span class="material-icons">person_add</span>
+        Create free account
+      </button>
+      <button class="auth-required__btn auth-required__btn--secondary" (click)="goToLogin()">
+        <span class="material-icons">login</span>
+        Sign in
+      </button>
+    </div>
+
+    <p class="auth-required__footer">Free forever · No credit card required</p>
+  </div>
+</div>

@@ -1,0 +1,155 @@
+using System.Text.Json.Nodes;
+using Microsoft.EntityFrameworkCore;
+using ResumeAnalyzer.Api.Common;
+using ResumeAnalyzer.Api.Config;
+using ResumeAnalyzer.Api.Core;
+using ResumeAnalyzer.Api.Data;
+
+namespace ResumeAnalyzer.Api.Modules.Chat;
+
+public class UpdateChatSessionDto
+{
+    public string? Title { get; set; }
+    public string? JobDescription { get; set; }
+    public string? ResumeId { get; set; }
+    public double? MatchScore { get; set; }
+    public string? MatchLevel { get; set; }
+    public JsonNode? MatchedSkills { get; set; }
+    public JsonNode? MissingSkills { get; set; }
+    public JsonNode? Questions { get; set; }
+    public string? Summary { get; set; }
+    public JsonNode? Messages { get; set; }
+    public string? RoadmapId { get; set; }
+    public string? GapAnalysisId { get; set; }
+}
+
+/// <summary>Port of backend/src/modules/chat/chat-session.service.ts.</summary>
+public class ChatSessionService
+{
+    private readonly AppDbContext _db;
+    private readonly AiService _ai;
+    private readonly ILogger<ChatSessionService> _logger;
+
+    public ChatSessionService(AppDbContext db, AiService ai, ILogger<ChatSessionService> logger)
+    {
+        _db = db;
+        _ai = ai;
+        _logger = logger;
+    }
+
+    public async Task<ChatSession> CreateSession(string userId, string? title, string? jobDescription)
+    {
+        var session = new ChatSession
+        {
+            UserId = userId,
+            Title = string.IsNullOrEmpty(title) ? "New Chat" : title,
+            JobDescription = string.IsNullOrEmpty(jobDescription) ? null : jobDescription,
+        };
+        _db.ChatSessions.Add(session);
+        await _db.SaveChangesAsync();
+
+        _logger.LogInformation("[Chat] session created id={Id} userId={UserId}", session.Id, userId);
+        return session;
+    }
+
+    public async Task<object> GetSessions(string userId)
+    {
+        return await _db.ChatSessions.AsNoTracking()
+            .Where(c => c.UserId == userId)
+            .OrderByDescending(c => c.CreatedAt)
+            .Select(c => new
+            {
+                id = c.Id,
+                title = c.Title,
+                matchScore = c.MatchScore,
+                matchLevel = c.MatchLevel,
+                resumeId = c.ResumeId,
+                roadmapId = c.RoadmapId,
+                gapAnalysisId = c.GapAnalysisId,
+                createdAt = c.CreatedAt,
+                updatedAt = c.UpdatedAt,
+            })
+            .ToListAsync();
+    }
+
+    public async Task<ChatSession> GetSessionById(string sessionId, string userId)
+    {
+        var session = await _db.ChatSessions.AsNoTracking().FirstOrDefaultAsync(c => c.Id == sessionId);
+        if (session == null || session.UserId != userId) throw new NotFoundException("Session not found");
+        return session;
+    }
+
+    public async Task<ChatSession> UpdateSession(string sessionId, string userId, UpdateChatSessionDto data)
+    {
+        var session = await _db.ChatSessions.FirstOrDefaultAsync(c => c.Id == sessionId);
+        if (session == null || session.UserId != userId) throw new NotFoundException("Session not found");
+
+        if (!string.IsNullOrEmpty(data.Title)) session.Title = data.Title;
+        if (!string.IsNullOrEmpty(data.JobDescription)) session.JobDescription = data.JobDescription;
+        if (!string.IsNullOrEmpty(data.ResumeId)) session.ResumeId = data.ResumeId;
+        if (data.MatchScore != null) session.MatchScore = data.MatchScore;
+        if (!string.IsNullOrEmpty(data.MatchLevel)) session.MatchLevel = data.MatchLevel;
+        if (data.MatchedSkills != null) session.MatchedSkills = data.MatchedSkills.DeepClone();
+        if (data.MissingSkills != null) session.MissingSkills = data.MissingSkills.DeepClone();
+        if (data.Questions != null) session.Questions = data.Questions.DeepClone();
+        if (!string.IsNullOrEmpty(data.Summary)) session.Summary = data.Summary;
+        if (data.Messages != null) session.Messages = data.Messages.DeepClone();
+        if (!string.IsNullOrEmpty(data.RoadmapId)) session.RoadmapId = data.RoadmapId;
+        if (!string.IsNullOrEmpty(data.GapAnalysisId)) session.GapAnalysisId = data.GapAnalysisId;
+
+        await _db.SaveChangesAsync();
+        return session;
+    }
+
+    public async Task DeleteSession(string sessionId, string userId)
+    {
+        var session = await _db.ChatSessions.FirstOrDefaultAsync(c => c.Id == sessionId);
+        if (session == null || session.UserId != userId) throw new NotFoundException("Session not found");
+
+        _db.ChatSessions.Remove(session);
+        await _db.SaveChangesAsync();
+    }
+
+    // ── Chat with AI about resume analysis ────────────────────────────────────
+
+    public async Task<string> ChatWithAi(string? sessionId, string? userId, string message)
+    {
+        var contextBlock = "";
+
+        if (sessionId != null && userId != null)
+        {
+            try
+            {
+                var session = await _db.ChatSessions.AsNoTracking()
+                    .FirstOrDefaultAsync(c => c.Id == sessionId && c.UserId == userId);
+
+                if (session != null)
+                {
+                    var matchedSkills = JsonUtil.StringList(session.MatchedSkills);
+                    var missingSkills = JsonUtil.StringList(session.MissingSkills);
+
+                    contextBlock = $@"Resume Analysis Context:
+- Job Match Score: {(session.MatchScore != null ? session.MatchScore.ToString() : "N/A")}%
+- Matched Skills: {(matchedSkills.Count > 0 ? string.Join(", ", matchedSkills) : "None recorded")}
+- Missing / Gap Skills: {(missingSkills.Count > 0 ? string.Join(", ", missingSkills) : "None recorded")}
+- AI Summary: {session.Summary ?? "Not available"}
+- Session Title: {session.Title}".Trim();
+                }
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning("[Chat] Could not fetch session context: {Msg}", ex.Message);
+            }
+        }
+
+        var prompt = $@"You are PrepAI, a friendly and expert AI career coach.
+{(contextBlock.Length > 0 ? $"\n{contextBlock}\n" : "")}
+The user is asking: ""{message}""
+
+Respond as a helpful career coach in 2-4 concise sentences. Be specific, encouraging, and actionable.
+Do NOT mention that you are a language model or AI — just answer naturally as a career assistant.";
+
+        _logger.LogInformation("[Chat] AI chat for sessionId={SessionId}, userId={UserId}", sessionId, userId);
+        return await _ai.GenerateText(AiModels.Parser, prompt);
+    }
+}

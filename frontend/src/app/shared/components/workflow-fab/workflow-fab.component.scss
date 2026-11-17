@@ -1,0 +1,204 @@
+// ── FAB button ────────────────────────────────────────────────────────────────
+
+.wf-fab {
+  position: fixed;
+  bottom: 1.75rem;
+  right: 1.75rem;
+  // Above topbar (--topbar-z: 1060) and sidebar (--sidebar-z: 1050)
+  z-index: 1200;
+
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.75rem 1.25rem 0.75rem 1rem;
+  border-radius: 999px;
+  border: none;
+  cursor: pointer;
+  user-select: none;
+
+  // Brand gradient background
+  background: linear-gradient(
+    135deg,
+    var(--brand-6, #22c55e) 0%,
+    color-mix(in srgb, var(--brand-6, #22c55e) 72%, #000) 100%
+  );
+  color: #fff;
+  box-shadow:
+    0 4px 16px color-mix(in srgb, var(--brand-6, #22c55e) 40%, transparent),
+    0 1px 4px rgba(0, 0, 0, 0.15);
+
+  font-family: inherit;
+  font-size: 0.88rem;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+
+  transition: transform 0.2s cubic-bezier(0.16, 1, 0.3, 1),
+              box-shadow 0.2s ease;
+
+  &__icon { font-size: 1.25rem; }
+  &__label { white-space: nowrap; }
+
+  &:hover {
+    transform: translateY(-3px) scale(1.03);
+    box-shadow:
+      0 8px 24px color-mix(in srgb, var(--brand-6, #22c55e) 50%, transparent),
+      0 2px 6px rgba(0, 0, 0, 0.18);
+  }
+
+  &:active { transform: translateY(-1px) scale(0.99); }
+}
+
+// ── Pulse ring ────────────────────────────────────────────────────────────────
+
+.wf-fab__pulse {
+  position: absolute;
+  inset: 0;
+  border-radius: 999px;
+  border: 2px solid color-mix(in srgb, var(--brand-6, #22c55e) 60%, transparent);
+  animation: fab-pulse 2.4s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+  pointer-events: none;
+}
+
+@keyframes fab-pulse {
+  0%, 100% { transform: scale(1);    opacity: 0.8; }
+  50%       { transform: scale(1.25); opacity: 0;   }
+}
+
+// ── Overlay backdrop ──────────────────────────────────────────────────────────
+// z-index 9999 — must sit above topbar (1060) and sidebar (1050)
+
+.wf-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  background: rgba(0, 0, 0, 0.6);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1.25rem;
+}
+
+// ── Modal card ────────────────────────────────────────────────────────────────
+
+.wf-modal {
+  position: relative;
+  background: var(--surface, #fff);
+  border-radius: 22px;
+  box-shadow:
+    0 32px 96px rgba(0, 0, 0, 0.28),
+    0 4px 12px rgba(0, 0, 0, 0.1);
+
+  // Wide — give the workflow animation room to breathe
+  width: min(1120px, 96vw);
+  // Tall enough to show animation without scrolling on typical 768px+ displays
+  height: min(820px, 92vh);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+
+  &__header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 1rem 1.5rem;
+    border-bottom: 1px solid var(--border, #e5e7eb);
+    flex-shrink: 0;
+    gap: 1rem;
+    background: var(--surface, #fff);
+  }
+
+  &__title-group {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    min-width: 0;
+  }
+
+  &__icon {
+    font-size: 1.2rem;
+    color: var(--brand-6, #22c55e);
+    flex-shrink: 0;
+  }
+
+  &__title {
+    font-size: 1rem;
+    font-weight: 700;
+    color: var(--text-primary, #111);
+    margin: 0;
+    white-space: nowrap;
+  }
+
+  &__subtitle {
+    font-size: 0.72rem;
+    color: var(--text-muted, #9ca3af);
+    white-space: nowrap;
+    padding: 0.18rem 0.55rem;
+    background: var(--surface-alt, #f3f4f6);
+    border-radius: 999px;
+  }
+
+  &__close {
+    flex-shrink: 0;
+    width: 30px;
+    height: 30px;
+    border-radius: 50%;
+    border: 1px solid var(--border, #e5e7eb);
+    background: transparent;
+    color: var(--text-secondary, #6b7280);
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    transition: background 0.15s, color 0.15s;
+
+    .material-icons { font-size: 1rem; }
+
+    &:hover {
+      background: var(--surface-alt, #f3f4f6);
+      color: var(--text-primary, #111);
+    }
+  }
+
+  // Body fills remaining height — no extra scrolling if the animation fits
+  &__body {
+    flex: 1;
+    min-height: 0;          // Critical: lets flex child shrink below content size
+    overflow-y: auto;
+    overflow-x: hidden;
+    overscroll-behavior: contain;
+
+    > app-workflow-animation {
+      display: block;
+      height: 100%;
+    }
+  }
+}
+
+// ── Responsive ────────────────────────────────────────────────────────────────
+
+@media (max-width: 640px) {
+  // Icon-only circular FAB on mobile
+  .wf-fab {
+    padding: 0.875rem;
+    border-radius: 50%;
+    bottom: 1.25rem;
+    right: 1.25rem;
+
+    &__label { display: none; }
+  }
+
+  // Bottom-sheet on mobile
+  .wf-overlay {
+    align-items: flex-end;
+    padding: 0;
+  }
+
+  .wf-modal {
+    width: 100%;
+    height: 95vh;
+    border-radius: 20px 20px 0 0;
+    margin: 0;
+  }
+}

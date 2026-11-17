@@ -1,0 +1,127 @@
+@if (visible) {
+<div class="feedback-backdrop" @fadeIn (click)="dismiss()">
+  <div class="feedback-modal" @slideUp (click)="$event.stopPropagation()">
+
+    <!-- Header -->
+    <div class="feedback-modal__header">
+      <div class="feedback-modal__logo">
+        <span class="material-icons">auto_awesome</span>
+      </div>
+      <div class="feedback-modal__title-group">
+        <h3 class="feedback-modal__title">Quick Feedback</h3>
+        <span class="feedback-modal__step-indicator">{{ step() }} of 4</span>
+      </div>
+      <button class="feedback-modal__close" (click)="dismiss()" aria-label="Close feedback">
+        <span class="material-icons">close</span>
+      </button>
+    </div>
+
+    <!-- Progress bar -->
+    <div class="feedback-progress">
+      <div class="feedback-progress__bar" [style.width.%]="step() * 25"></div>
+    </div>
+
+    <!-- Thank you state -->
+    @if (isThankYou()) {
+    <div class="feedback-thankyou" @fadeIn>
+      <span class="feedback-thankyou__emoji">🎉</span>
+      <h4>Thank you!</h4>
+      <p>Your feedback helps us make PrepAI better for everyone.</p>
+    </div>
+    } @else {
+
+    <!-- Question label -->
+    <p class="feedback-modal__question">{{ stepLabel() }}</p>
+
+    <!-- Step 1: Star rating -->
+    @if (step() === 1) {
+    <div class="feedback-stars" (mouseleave)="clearHoveredRating()">
+      @for (star of [1, 2, 3, 4, 5]; track star) {
+      <button
+        class="feedback-star"
+        [class.feedback-star--filled]="displayRating() >= star"
+        (mouseenter)="setHoveredRating(star)"
+        (click)="setRating(star)"
+        [attr.aria-label]="'Rate ' + star + ' star'">
+        <span class="material-icons">{{ displayRating() >= star ? 'star' : 'star_border' }}</span>
+      </button>
+      }
+    </div>
+    <div class="feedback-star-labels">
+      <span>Poor</span><span>Excellent</span>
+    </div>
+    }
+
+    <!-- Step 2: Feature multi-select chips -->
+    @if (step() === 2) {
+    <div class="feedback-chips">
+      @for (feature of featureOptions; track feature) {
+      <button
+        class="feedback-chip"
+        [class.feedback-chip--selected]="isFeatureSelected(feature)"
+        (click)="toggleFeature(feature)">
+        @if (isFeatureSelected(feature)) {
+        <span class="material-icons">check</span>
+        }
+        {{ feature }}
+      </button>
+      }
+    </div>
+    }
+
+    <!-- Step 3: Suggestions textarea -->
+    @if (step() === 3) {
+    <textarea
+      class="feedback-textarea"
+      placeholder="Tell us what you'd like to see improved (optional)…"
+      maxlength="280"
+      rows="4"
+      [ngModel]="suggestions()"
+      (ngModelChange)="suggestions.set($event)">
+    </textarea>
+    <div class="feedback-char-count">{{ suggestions().length }} / 280</div>
+    }
+
+    <!-- Step 4: Recommend buttons -->
+    @if (step() === 4) {
+    <div class="feedback-recommend">
+      <button
+        class="feedback-recommend-btn"
+        [class.feedback-recommend-btn--selected]="recommend() === 'yes'"
+        (click)="setRecommend('yes')">
+        👍 Yes
+      </button>
+      <button
+        class="feedback-recommend-btn"
+        [class.feedback-recommend-btn--selected]="recommend() === 'not-sure'"
+        (click)="setRecommend('not-sure')">
+        🤔 Not sure
+      </button>
+      <button
+        class="feedback-recommend-btn"
+        [class.feedback-recommend-btn--selected]="recommend() === 'no'"
+        (click)="setRecommend('no')">
+        👎 No
+      </button>
+    </div>
+    }
+
+    <!-- Footer actions -->
+    <div class="feedback-modal__footer">
+      <button class="feedback-btn-skip" (click)="dismiss()">Skip</button>
+      <button
+        class="feedback-btn-next"
+        [disabled]="!canProceed()"
+        (click)="nextStep()">
+        {{ nextLabel() }}
+        @if (step() < 4) {
+        <span class="material-icons">arrow_forward</span>
+        }
+      </button>
+    </div>
+
+    }<!-- end @else !isThankYou -->
+
+  </div>
+</div>
+}

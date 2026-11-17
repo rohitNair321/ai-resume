@@ -1,0 +1,418 @@
+<div class="mi-page">
+
+  @if (!isAuthenticated()) {
+  <app-auth-required
+    featureName="Mock Interview"
+    featureIcon="psychology"
+    description="Sign in to start a timed mock interview, get AI coaching on every answer, and track your progress over time.">
+  </app-auth-required>
+  }
+
+  @if (isAuthenticated()) {
+
+  <!-- ══════════════════════════════════════════════════════════════ SETUP -->
+  @if (phase() === 'setup') {
+  <div class="mi-setup" @fadeUp>
+    <div class="mi-setup__header">
+      <span class="mi-badge"><span class="material-icons">psychology</span> Mock Interview</span>
+      <h1 class="mi-setup__title">Practice like it's the real thing</h1>
+      <p class="mi-setup__sub">
+        Answer questions one at a time, get AI coaching after each answer, and finish with a full score card.
+      </p>
+    </div>
+
+    <div class="mi-setup__body">
+      <!-- Mode -->
+      <section class="mi-setup__section">
+        <h2 class="mi-setup__section-title">Interview mode</h2>
+        <div class="mode-grid">
+          @for (m of modes; track m.id) {
+          <button class="mode-card" [class.mode-card--active]="selectedMode() === m.id"
+            (click)="selectedMode.set(m.id)">
+            <span class="material-icons mode-card__icon">{{ m.icon }}</span>
+            <span class="mode-card__label">{{ m.label }}</span>
+            <span class="mode-card__desc">{{ m.desc }}</span>
+          </button>
+          }
+        </div>
+      </section>
+
+      <!-- Timer -->
+      <section class="mi-setup__section">
+        <h2 class="mi-setup__section-title">Time per question</h2>
+        <div class="timer-chips">
+          @for (t of timerOptions; track t.seconds) {
+          <button class="timer-chip"
+            [class.timer-chip--active]="selectedTimer() === t.seconds"
+            (click)="selectedTimer.set(t.seconds)">
+            {{ t.label }}
+          </button>
+          }
+        </div>
+      </section>
+
+      <!-- Voice mode (Phase 14.1) -->
+      @if (voice.ttsSupported || voice.asrSupported) {
+      <section class="mi-setup__section">
+        <h2 class="mi-setup__section-title">Voice interview</h2>
+        <button class="mi-voice-toggle" [class.mi-voice-toggle--on]="voiceMode()"
+          (click)="voiceMode.set(!voiceMode())">
+          <span class="material-icons">{{ voiceMode() ? 'record_voice_over' : 'voice_over_off' }}</span>
+          <span class="mi-voice-toggle__text">
+            <span class="mi-voice-toggle__label">{{ voiceMode() ? 'Voice mode on' : 'Voice mode off' }}</span>
+            <span class="mi-voice-toggle__hint">The interviewer reads each question aloud, then listens for your answer.</span>
+          </span>
+          <span class="mi-voice-switch" [class.mi-voice-switch--on]="voiceMode()"></span>
+        </button>
+      </section>
+      }
+
+      @if (error()) {
+      <div class="mi-error" @fadeIn>
+        <span class="material-icons">error_outline</span>{{ error() }}
+      </div>
+      }
+
+      <button class="mi-start-btn" [disabled]="isLoading()" (click)="startSession()">
+        @if (isLoading()) {
+          <div class="mi-spinner"></div> Loading questions…
+        } @else {
+          <span class="material-icons">play_circle</span> Start Session
+        }
+      </button>
+    </div>
+  </div>
+  }
+
+  <!-- ══════════════════════════════════════════════════════════ QUESTION -->
+  @if (phase() === 'question') {
+  <div class="mi-question" @fadeUp>
+    <!-- Progress bar + header -->
+    <div class="mi-q-header">
+      <div class="mi-q-meta">
+        <span class="mi-q-num">Q{{ questionNumber() }} / {{ questions().length }}</span>
+        @if (currentQuestion()!.category) {
+        <span class="mi-q-category">{{ currentQuestion()!.category }}</span>
+        }
+        @if (currentQuestion()!.difficulty) {
+        <span class="mi-q-diff" [class]="difficultyClass(currentQuestion()!.difficulty)">
+          {{ currentQuestion()!.difficulty }}
+        </span>
+        }
+      </div>
+
+      <!-- Timer ring -->
+      @if (selectedTimer()) {
+      <div class="mi-timer" [class.mi-timer--warn]="timeLeft() <= 15 && timeLeft() > 0"
+        [class.mi-timer--expired]="timerExpired()">
+        <svg viewBox="0 0 36 36" class="mi-timer__ring">
+          <circle cx="18" cy="18" r="16" class="mi-timer__bg" />
+          <circle cx="18" cy="18" r="16" class="mi-timer__fill"
+            [style.stroke-dasharray]="timerDash() + ' ' + timerCircumference"
+            transform="rotate(-90 18 18)" />
+        </svg>
+        <span class="mi-timer__label">
+          {{ timerExpired() ? 'Time!' : formatTime(timeLeft()) }}
+        </span>
+      </div>
+      }
+    </div>
+
+    <!-- Progress bar -->
+    <div class="mi-progress-bar-wrap">
+      <div class="mi-progress-bar" [style.width.%]="progressPct()"></div>
+    </div>
+
+    <!-- Question card -->
+    <div class="mi-q-card">
+      @if (voiceMode() && voice.speaking()) {
+      <div class="mi-speaking" @fadeIn>
+        <span class="mi-speaking__wave"><i></i><i></i><i></i><i></i></span>
+        Interviewer is speaking…
+      </div>
+      }
+
+      <p class="mi-q-text">{{ currentQuestion()!.question }}</p>
+
+      @if (currentQuestion()!.followUp) {
+      <p class="mi-q-followup">
+        <span class="material-icons">tips_and_updates</span>
+        Follow-up: {{ currentQuestion()!.followUp }}
+      </p>
+      }
+    </div>
+
+    <!-- Answer area -->
+    <div class="mi-answer-wrap">
+      @if (isCodingQuestion()) {
+        <!-- Coding pane (Phase 14.2): Monaco editor + language selector -->
+        <div class="mi-code-bar">
+          <span class="mi-code-bar__label"><span class="material-icons">code</span> Code editor</span>
+          <select class="mi-code-lang" [ngModel]="codeLanguage()" (ngModelChange)="codeLanguage.set($event)">
+            @for (lang of codeLanguages; track lang) {
+            <option [value]="lang">{{ lang }}</option>
+            }
+          </select>
+        </div>
+        <div class="mi-code-editor">
+          <app-code-editor
+            [language]="codeLanguage()"
+            [value]="answerText()"
+            (valueChange)="answerText.set($event)">
+          </app-code-editor>
+        </div>
+      } @else {
+        <textarea class="mi-textarea"
+          [value]="answerText()"
+          (input)="answerText.set($any($event.target).value)"
+          placeholder="Type your answer here — think out loud, structure your thoughts…"
+          rows="7"
+          [disabled]="isSubmitting()">
+        </textarea>
+      }
+
+      @if (timerExpired()) {
+      <div class="mi-timer-warn">
+        <span class="material-icons">timer_off</span>
+        Time's up — submit what you have or skip.
+      </div>
+      }
+
+      @if (error()) {
+      <div class="mi-error" @fadeIn>
+        <span class="material-icons">error_outline</span>{{ error() }}
+      </div>
+      }
+
+      <div class="mi-q-actions">
+        <button class="mi-btn mi-btn--ghost" (click)="skipQuestion()" [disabled]="isSubmitting()">
+          <span class="material-icons">skip_next</span>
+          Skip
+        </button>
+
+        @if (voiceMode() && voice.ttsSupported) {
+        <button class="mi-btn mi-btn--ghost"
+          [disabled]="isSubmitting()"
+          (click)="voice.speaking() ? voice.stopSpeaking() : replayQuestion()"
+          [title]="voice.speaking() ? 'Stop speaking' : 'Replay question'">
+          <span class="material-icons">{{ voice.speaking() ? 'stop_circle' : 'replay' }}</span>
+          {{ voice.speaking() ? 'Stop' : 'Replay' }}
+        </button>
+        }
+
+        @if (voice.asrSupported) {
+        <button class="mi-btn mi-btn--voice"
+          [class.mi-btn--recording]="voice.listening()"
+          [disabled]="isSubmitting()"
+          (click)="toggleVoice()"
+          [title]="voice.listening() ? 'Stop recording' : 'Speak your answer'">
+          <span class="material-icons">{{ voice.listening() ? 'stop' : 'mic' }}</span>
+          {{ voice.listening() ? 'Stop' : 'Speak' }}
+          @if (voice.listening()) {
+          <span class="mi-rec-dot"></span>
+          }
+        </button>
+        }
+
+        @if (isCodingQuestion()) {
+        <button class="mi-btn mi-btn--review"
+          [disabled]="!answerText().trim() || isReviewing() || isSubmitting()"
+          (click)="reviewCode()">
+          @if (isReviewing()) {
+            <div class="mi-spinner"></div> Reviewing…
+          } @else {
+            <span class="material-icons">rate_review</span>
+            Review Code
+          }
+        </button>
+        }
+
+        <button class="mi-btn mi-btn--primary"
+          [disabled]="!answerText().trim() || isSubmitting()"
+          (click)="submitAnswer()">
+          @if (isSubmitting()) {
+            <div class="mi-spinner"></div> Analysing…
+          } @else {
+            <span class="material-icons">send</span>
+            Submit Answer
+          }
+        </button>
+      </div>
+
+      <!-- Code review result (Phase 14.2) -->
+      @if (codeReview(); as cr) {
+      <div class="mi-code-review" @fadeUp>
+        <div class="mi-cr-head">
+          <span class="mi-cr-score" [class]="scoreClass(cr.score)">{{ cr.score }}<span>/10</span></span>
+          <div class="mi-cr-complexity">
+            <span class="mi-cr-chip" title="Time complexity"><span class="material-icons">schedule</span>{{ cr.timeComplexity }}</span>
+            <span class="mi-cr-chip" title="Space complexity"><span class="material-icons">memory</span>{{ cr.spaceComplexity }}</span>
+          </div>
+        </div>
+
+        <p class="mi-cr-correctness">{{ cr.correctness }}</p>
+
+        @if (cr.issues.length) {
+        <div class="mi-cr-section">
+          <h4><span class="material-icons">bug_report</span> Issues</h4>
+          <ul>@for (i of cr.issues; track $index) { <li>{{ i }}</li> }</ul>
+        </div>
+        }
+        @if (cr.edgeCases.length) {
+        <div class="mi-cr-section">
+          <h4><span class="material-icons">call_split</span> Edge cases</h4>
+          <ul>@for (e of cr.edgeCases; track $index) { <li>{{ e }}</li> }</ul>
+        </div>
+        }
+        @if (cr.improvements.length) {
+        <div class="mi-cr-section">
+          <h4><span class="material-icons">lightbulb</span> Improvements</h4>
+          <ul>@for (imp of cr.improvements; track $index) { <li>{{ imp }}</li> }</ul>
+        </div>
+        }
+        @if (cr.improvedCode) {
+        <details class="mi-cr-improved">
+          <summary><span class="material-icons">auto_awesome</span> Cleaner version</summary>
+          <pre><code>{{ cr.improvedCode }}</code></pre>
+        </details>
+        }
+      </div>
+      }
+    </div>
+  </div>
+  }
+
+  <!-- ═════════════════════════════════════════════════════════ FEEDBACK -->
+  @if (phase() === 'feedback' && lastFeedback()) {
+  <div class="mi-feedback" @fadeUp>
+    <!-- Score badge -->
+    <div class="mi-fb-score-row">
+      <div class="mi-fb-score-badge" [class]="scoreClass(lastFeedback()!.score)">
+        {{ lastFeedback()!.score }}<span class="mi-fb-score-denom">/10</span>
+      </div>
+      <div>
+        <p class="mi-fb-headline">
+          {{ lastFeedback()!.score >= 8 ? '🎯 Excellent answer!' :
+             lastFeedback()!.score >= 6 ? '👍 Good — a bit more depth would help' :
+             '💡 Here\'s how to level this up' }}
+        </p>
+        <p class="mi-fb-q-preview">{{ lastFeedback()!.question }}</p>
+      </div>
+    </div>
+
+    <!-- Feedback text -->
+    <div class="mi-fb-card mi-fb-card--feedback">
+      <h3 class="mi-fb-card__title">
+        <span class="material-icons">chat_bubble_outline</span> Feedback
+      </h3>
+      <p class="mi-fb-card__body">{{ lastFeedback()!.feedback }}</p>
+    </div>
+
+    <!-- Improvements -->
+    @if (lastFeedback()!.improvements.length) {
+    <div class="mi-fb-card mi-fb-card--improve">
+      <h3 class="mi-fb-card__title">
+        <span class="material-icons">lightbulb</span> To strengthen it
+      </h3>
+      <ul class="mi-fb-list">
+        @for (imp of lastFeedback()!.improvements; track $index) {
+        <li>{{ imp }}</li>
+        }
+      </ul>
+    </div>
+    }
+
+    <!-- Model answer -->
+    @if (lastFeedback()!.improvedAnswer) {
+    <div class="mi-fb-card mi-fb-card--model">
+      <h3 class="mi-fb-card__title">
+        <span class="material-icons">auto_awesome</span> Model answer
+      </h3>
+      <p class="mi-fb-card__body mi-fb-card__body--model">{{ lastFeedback()!.improvedAnswer }}</p>
+    </div>
+    }
+
+    <!-- Adaptive difficulty note -->
+    @if (adaptNote(); as note) {
+    <div class="mi-adapt" [class.mi-adapt--up]="note.direction === 'up'"
+      [class.mi-adapt--down]="note.direction === 'down'" @fadeIn>
+      <span class="material-icons">{{ note.direction === 'up' ? 'trending_up' : 'trending_down' }}</span>
+      @if (note.direction === 'up') {
+        Nice work — stepping up to a <b>{{ note.difficulty }}</b> question
+      } @else {
+        Let's build confidence — next up is an <b>{{ note.difficulty }}</b> question
+      }
+    </div>
+    }
+
+    <div class="mi-fb-actions">
+      <span class="mi-fb-progress">
+        {{ servedCount() }} / {{ questions().length }} answered
+      </span>
+      <button class="mi-btn mi-btn--primary" (click)="nextQuestion()">
+        @if (sessionComplete()) {
+          <span class="material-icons">emoji_events</span> See Score Card
+        } @else {
+          Next Question <span class="material-icons">arrow_forward</span>
+        }
+      </button>
+    </div>
+  </div>
+  }
+
+  <!-- ════════════════════════════════════════════════════════ SCORE CARD -->
+  @if (phase() === 'scorecard') {
+  <div class="mi-scorecard" @fadeUp>
+    <div class="mi-sc-header">
+      <span class="mi-badge"><span class="material-icons">emoji_events</span> Session Complete</span>
+      <h1 class="mi-sc-title">Your Score Card</h1>
+    </div>
+
+    <!-- Avg score ring -->
+    <div class="mi-sc-ring-wrap">
+      <svg viewBox="0 0 80 80" class="mi-sc-ring">
+        <circle cx="40" cy="40" r="36" class="mi-sc-ring__bg" />
+        <circle cx="40" cy="40" r="36" class="mi-sc-ring__fill"
+          [class]="'mi-sc-ring__fill--' + scoreColor()"
+          [style.stroke-dasharray]="scoreDash() + ' ' + circumference"
+          transform="rotate(-90 40 40)" />
+      </svg>
+      <div class="mi-sc-avg" [class]="'mi-sc-avg--' + scoreColor()">{{ avgScore() }}</div>
+      <p class="mi-sc-avg-label">avg / 10</p>
+    </div>
+
+    <p class="mi-sc-summary">
+      {{ answers().length }} of {{ questions().length }} questions answered
+      @if (avgScore() >= 7.5) { · Outstanding performance }
+      @else if (avgScore() >= 5) { · Solid foundation — keep practising }
+      @else { · Keep practising — review the model answers below }
+    </p>
+
+    <!-- Per-question breakdown -->
+    <div class="mi-sc-breakdown">
+      @for (rec of answers(); track rec.questionIndex) {
+      <div class="mi-sc-row">
+        <span class="mi-sc-row__num">{{ rec.questionIndex + 1 }}</span>
+        <div class="mi-sc-row__body">
+          <p class="mi-sc-row__q">{{ rec.question }}</p>
+          <p class="mi-sc-row__feedback">{{ rec.feedback }}</p>
+        </div>
+        <span class="mi-sc-row__score" [class]="scoreClass(rec.score)">{{ rec.score }}/10</span>
+      </div>
+      }
+    </div>
+
+    <div class="mi-sc-actions">
+      <button class="mi-btn mi-btn--ghost" (click)="restartSetup()">
+        <span class="material-icons">replay</span> Practice Again
+      </button>
+      <button class="mi-btn mi-btn--primary" (click)="goHome()">
+        <span class="material-icons">home</span> Back to Home
+      </button>
+    </div>
+  </div>
+  }
+
+  } <!-- end @if isAuthenticated -->
+
+</div>

@@ -1,0 +1,150 @@
+<div class="history-page" @fadeUp>
+
+  <!-- ── Header ─────────────────────────────────────────────────────── -->
+  <div class="history-header">
+    <h1 class="history-title">History</h1>
+    <p class="history-sub">All past analyses and mock interview sessions.</p>
+  </div>
+
+  @if (!isAuthenticated()) {
+  <app-auth-required
+    featureName="History"
+    featureIcon="history"
+    description="Sign in to see all your past resume analyses and mock interview sessions in one place.">
+  </app-auth-required>
+  }
+
+  @if (isAuthenticated()) {
+
+  <!-- ── Tabs ────────────────────────────────────────────────────────── -->
+  <div class="history-tabs">
+    <button class="h-tab" [class.h-tab--active]="activeTab() === 'pipeline'"
+      (click)="switchTab('pipeline')">
+      <span class="material-icons">analytics</span>
+      Resume Analyses
+      @if (pipelineSessions().length) {
+      <span class="h-tab-count">{{ pipelineSessions().length }}</span>
+      }
+    </button>
+    <button class="h-tab" [class.h-tab--active]="activeTab() === 'interview'"
+      (click)="switchTab('interview')">
+      <span class="material-icons">psychology</span>
+      Mock Interviews
+      @if (interviewSessions().length) {
+      <span class="h-tab-count">{{ interviewSessions().length }}</span>
+      }
+    </button>
+  </div>
+
+  <!-- ══════════════════════════════════════════════ PIPELINE TAB ── -->
+  @if (activeTab() === 'pipeline') {
+  <div class="history-list">
+
+    @if (pipelineSessions().length === 0) {
+    <div class="history-empty">
+      <span class="material-icons">inbox</span>
+      <p>No analyses yet — upload a resume to get started.</p>
+      <button class="gate-btn" (click)="router.navigate(['/'])">Go to Home</button>
+    </div>
+    }
+
+    @for (session of pipelineSessions(); track session.id) {
+    <div class="history-card" (click)="openPipelineSession(session.id)" @fadeUp>
+      <div class="history-card__icon-wrap">
+        <span class="material-icons history-card__icon">description</span>
+      </div>
+      <div class="history-card__body">
+        <p class="history-card__title">{{ session.title }}</p>
+        <p class="history-card__date">{{ formatDate(session.createdAt) }}</p>
+        @if (session.gapAnalysisId) {
+        <span class="history-card__gap-badge">
+          <span class="material-icons">analytics</span>
+          Gap analyzed
+        </span>
+        }
+      </div>
+      @if (session.matchScore != null) {
+      <span class="history-card__score" [class]="matchClass(session.matchScore)">
+        {{ session.matchScore }}% match
+      </span>
+      }
+      <span class="material-icons history-card__arrow">chevron_right</span>
+    </div>
+    }
+
+  </div>
+  }
+
+  <!-- ══════════════════════════════════════════════ INTERVIEW TAB ── -->
+  @if (activeTab() === 'interview') {
+  <div class="history-list">
+
+    <div class="history-cta">
+      <button class="cta-btn" (click)="startMockInterview()">
+        <span class="material-icons">play_circle</span>
+        Start New Mock Interview
+      </button>
+    </div>
+
+    @if (isLoadingInterview()) {
+    <div class="history-loading">
+      <div class="h-spinner"></div>
+      <p>Loading sessions…</p>
+    </div>
+    }
+
+    @if (interviewError() && !isLoadingInterview()) {
+    <div class="history-error">
+      <span class="material-icons">error_outline</span>
+      {{ interviewError() }}
+    </div>
+    }
+
+    @if (!isLoadingInterview() && !interviewError() && interviewSessions().length === 0) {
+    <div class="history-empty">
+      <span class="material-icons">quiz</span>
+      <p>No mock interviews yet.</p>
+    </div>
+    }
+
+    @for (sess of interviewSessions(); track sess.id) {
+    <div class="history-card history-card--interview" @fadeUp>
+      <div class="history-card__icon-wrap history-card__icon-wrap--interview">
+        <span class="material-icons history-card__icon">{{ modeIcon(sess.mode) }}</span>
+      </div>
+      <div class="history-card__body">
+        <p class="history-card__title">{{ modeLabel(sess.mode) }} Interview</p>
+        <p class="history-card__date">
+          {{ formatDate(sess.createdAt) }} ·
+          {{ sess.completedCount }} question{{ sess.completedCount !== 1 ? 's' : '' }} answered ·
+          <span class="history-card__status"
+            [class.status--done]="sess.status === 'completed'">
+            {{ sess.status === 'completed' ? 'Completed' : 'In progress' }}
+          </span>
+        </p>
+      </div>
+      @if (sess.avgScore > 0) {
+      <span class="history-card__score" [class]="scoreClass(sess.avgScore)">
+        {{ sess.avgScore }}/10
+      </span>
+      }
+      @if (sess.status !== 'completed') {
+      <button class="history-card__resume" (click)="resumeMockInterview(sess)"
+        title="Resume this interview where you left off">
+        <span class="material-icons">play_arrow</span> Resume
+      </button>
+      } @else {
+      <button class="history-card__retry" (click)="goToMockInterview(sess)"
+        title="Practice again with this resume">
+        <span class="material-icons">replay</span>
+      </button>
+      }
+    </div>
+    }
+
+  </div>
+  }
+
+  }
+
+</div>

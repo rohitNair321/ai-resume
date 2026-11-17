@@ -1,0 +1,220 @@
+<div class="tracker-page">
+
+  @if (!isAuthenticated()) {
+  <app-auth-required
+    featureName="Job Tracker"
+    featureIcon="work"
+    description="Sign in to save jobs, track your applications through every stage, and generate personalised outreach drafts.">
+  </app-auth-required>
+  }
+
+  @if (isAuthenticated()) {
+
+  <!-- Page header -->
+  <div class="tracker-header">
+    <div>
+      <h1 class="tracker-title">
+        <span class="material-icons">work</span>
+        Job Tracker
+      </h1>
+      <p class="tracker-subtitle">Track every application through your pipeline.</p>
+    </div>
+    <button class="btn-primary" (click)="router.navigate(['/'])">
+      <span class="material-icons">search</span>
+      Find Jobs
+    </button>
+  </div>
+
+  <!-- ── Outcomes: what got callbacks (Phase 15.1) ─────────────────────── -->
+  @if (hasOutcomes()) {
+  <div class="outcomes" @fadeUp>
+    <button class="outcomes-head" (click)="toggleOutcomes()">
+      <span class="outcomes-head__title">
+        <span class="material-icons">insights</span> What's getting callbacks
+      </span>
+      <span class="outcomes-head__summary">
+        {{ outcomes()!.funnel.applied }} applied ·
+        <b [class]="rateClass(outcomes()!.callbackRate)">{{ pct(outcomes()!.callbackRate) }}</b> callback rate
+        <span class="material-icons chev" [class.chev--open]="showOutcomes()">expand_more</span>
+      </span>
+    </button>
+
+    @if (showOutcomes()) {
+    <div class="outcomes-body" @slideDown>
+      <!-- Funnel -->
+      <div class="funnel">
+        <div class="funnel-step"><span class="funnel-n">{{ outcomes()!.funnel.applied }}</span><span class="funnel-l">Applied</span></div>
+        <span class="material-icons funnel-arrow">chevron_right</span>
+        <div class="funnel-step"><span class="funnel-n">{{ outcomes()!.funnel.callbacks }}</span><span class="funnel-l">Callbacks</span></div>
+        <span class="material-icons funnel-arrow">chevron_right</span>
+        <div class="funnel-step"><span class="funnel-n">{{ outcomes()!.funnel.offers }}</span><span class="funnel-l">Offers</span></div>
+      </div>
+
+      @if (outcomes()!.insight) {
+      <p class="outcomes-insight"><span class="material-icons">lightbulb</span>{{ outcomes()!.insight }}</p>
+      }
+
+      <!-- By match band -->
+      @if (outcomes()!.byMatchBand.length) {
+      <div class="outcomes-block">
+        <h4>Callback rate by match score</h4>
+        @for (b of outcomes()!.byMatchBand; track b.band) {
+        <div class="bar-row">
+          <span class="bar-label">{{ b.band }}%</span>
+          <div class="bar-track"><div class="bar-fill" [class]="rateClass(b.callbackRate)" [style.width.%]="b.callbackRate * 100"></div></div>
+          <span class="bar-val">{{ pct(b.callbackRate) }} <span class="bar-sub">({{ b.callbacks }}/{{ b.applied }})</span></span>
+        </div>
+        }
+      </div>
+      }
+
+      <!-- By resume -->
+      @if (outcomes()!.byResume.length > 1) {
+      <div class="outcomes-block">
+        <h4>By resume used</h4>
+        @for (r of outcomes()!.byResume; track r.resumeId) {
+        <div class="bar-row">
+          <span class="bar-label bar-label--wide" [title]="r.resumeName">{{ r.resumeName }}</span>
+          <div class="bar-track"><div class="bar-fill" [class]="rateClass(r.callbackRate)" [style.width.%]="r.callbackRate * 100"></div></div>
+          <span class="bar-val">{{ pct(r.callbackRate) }} <span class="bar-sub">({{ r.callbacks }}/{{ r.applied }})</span></span>
+        </div>
+        }
+      </div>
+      }
+    </div>
+    }
+  </div>
+  }
+
+  <!-- Filters -->
+  <div class="filter-bar">
+    <div class="filter-group">
+      <span class="filter-label">Status</span>
+      <div class="chip-row">
+        <button class="chip" [class.chip--active]="activeStatusFilter() === 'all'"
+          (click)="setStatusFilter('all')">All</button>
+        @for (s of statuses; track s) {
+        <button class="chip" [class.chip--active]="activeStatusFilter() === s"
+          (click)="setStatusFilter(s)">{{ s }}</button>
+        }
+      </div>
+    </div>
+
+    <div class="filter-group">
+      <span class="filter-label">Priority</span>
+      <div class="chip-row">
+        <button class="chip" [class.chip--active]="activePriorityFilter() === 'all'"
+          (click)="setPriorityFilter('all')">All</button>
+        @for (p of priorities; track p) {
+        <button class="chip" [class.chip--active]="activePriorityFilter() === p"
+          (click)="setPriorityFilter(p)">{{ p }}</button>
+        }
+      </div>
+    </div>
+  </div>
+
+  <!-- Loading -->
+  @if (isLoading()) {
+  <div class="tracker-loading">
+    <span class="material-icons spin">refresh</span>
+    Loading your tracker…
+  </div>
+  }
+
+  <!-- Empty state -->
+  @if (!isLoading() && !filteredJobs().length) {
+  <div class="tracker-empty" @fadeUp>
+    <span class="material-icons">work_outline</span>
+    <p>No jobs here yet.</p>
+    <p class="tracker-empty__sub">Run the pipeline and save jobs to start tracking.</p>
+    <button class="btn-primary" (click)="router.navigate(['/'])">
+      <span class="material-icons">add_circle_outline</span>
+      Run Pipeline
+    </button>
+  </div>
+  }
+
+  <!-- Table -->
+  @if (!isLoading() && filteredJobs().length) {
+  <div class="tracker-table-wrap">
+    <table class="tracker-table">
+      <thead>
+        <tr>
+          <th>Company / Role</th>
+          <th>Location</th>
+          <th>Status</th>
+          <th>Priority</th>
+          <th>Score</th>
+          <th>Applied</th>
+          <th>Actions</th>
+        </tr>
+      </thead>
+      <tbody>
+        @for (job of filteredJobs(); track job.id) {
+        <tr @fadeUp>
+          <td class="td-role">
+            <span class="role-title">{{ job.title }}</span>
+            <span class="role-company">{{ job.company }}</span>
+          </td>
+          <td class="td-loc">{{ job.location ?? '—' }}</td>
+          <td>
+            <select class="status-select" [value]="job.status"
+              (change)="updateStatus(job, $any($event.target).value)">
+              @for (s of statuses; track s) {
+              <option [value]="s">{{ s }}</option>
+              }
+            </select>
+          </td>
+          <td>
+            <span class="priority-badge" [class]="priorityClass(job.priority)">{{ job.priority }}</span>
+          </td>
+          <td>
+            @if (job.matchScore) {
+            <span class="score-badge" [class]="scoreClass(job.matchScore)"
+              [title]="job.scoreReason ?? ''">{{ job.matchScore }}</span>
+            } @else {
+            <span class="text-muted">—</span>
+            }
+          </td>
+          <td class="td-date">{{ job.appliedAt ? (job.appliedAt | date:'mediumDate') : '—' }}</td>
+          <td>
+            <div class="action-row">
+              @if (job.url) {
+              <button class="icon-btn" title="Open job" (click)="openJob(job.url)">
+                <span class="material-icons">open_in_new</span>
+              </button>
+              }
+              <button class="icon-btn" title="Draft outreach" (click)="toggleOutreach(job.id)">
+                <span class="material-icons">mail_outline</span>
+              </button>
+              <button class="icon-btn icon-btn--danger" title="Delete" (click)="deleteJob(job.id)">
+                <span class="material-icons">delete_outline</span>
+              </button>
+            </div>
+          </td>
+        </tr>
+
+        <!-- Inline outreach panel -->
+        @if (openOutreachId() === job.id) {
+        <tr @slideDown>
+          <td colspan="7" class="outreach-cell">
+            @if (resumeId) {
+            <app-outreach-draft [jobTrackerId]="job.id" [resumeId]="resumeId" />
+            } @else {
+            <p class="outreach-no-resume">
+              <span class="material-icons">info</span>
+              Run the pipeline first to link your resume to this session.
+            </p>
+            }
+          </td>
+        </tr>
+        }
+        }
+      </tbody>
+    </table>
+  </div>
+  }
+
+  } <!-- end @if isAuthenticated -->
+
+</div>

@@ -1,0 +1,42 @@
+.optimizer-panel {
+  margin-top: 1rem;
+}
+
+.optimizer-card {
+  display: flex;
+  align-items: center;
+  gap: 3rem;
+  background: linear-gradient(135deg, var(--surface) 0%, var(--surface-alt) 100%);
+  border: 2px solid var(--success);
+  border-radius: var(--radius-24);
+  padding: var(--space-40);
+  box-shadow: var(--shadow-3);
+
+  &__visual {
+    flex-shrink: 0;
+    .icon-pulse {
+      width: 80px;
+      height: 80px;
+      background: var(--success-bg);
+      color: var(--success);
+      border-radius: 50%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      .material-icons { font-size: 40px; }
+    }
+  }
+}
+
+@media (max-width: 768px) {
+  .optimizer-card { flex-direction: column; text-align: center; gap: 1.5rem; }
+}
+
+.animate-in {
+  animation: slideUp 0.5s ease forwards;
+}
+
+@keyframes slideUp {
+  from { opacity: 0; transform: translateY(20px); }
+  to { opacity: 1; transform: translateY(0); }
+}

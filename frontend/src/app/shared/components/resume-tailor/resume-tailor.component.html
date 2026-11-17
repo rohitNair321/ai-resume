@@ -1,0 +1,128 @@
+<section class="tailor-panel" @fadeUp>
+
+  <!-- ── Header ─────────────────────────────────────────────────────── -->
+  <div class="tailor-header">
+    <div>
+      <span class="tailor-badge">
+        <span class="material-icons">auto_fix_high</span>
+        Resume Tailoring
+      </span>
+      <h2 class="tailor-title">Tailored Bullet Points</h2>
+      <p class="tailor-subtitle">
+        Review AI-rewritten bullets. Toggle each to approve or keep original. Then export.
+      </p>
+    </div>
+    @if (result()) {
+    <!-- Template selector -->
+    <div class="template-row">
+      <span class="template-label">Template:</span>
+      @for (t of templates; track t.id) {
+      <button class="template-chip"
+        [class.template-chip--active]="selectedTemplate() === t.id"
+        [title]="t.desc"
+        (click)="selectedTemplate.set(t.id)">
+        {{ t.label }}
+      </button>
+      }
+    </div>
+
+    <div class="tailor-actions">
+      <span class="tailor-progress">{{ approvedCount() }}/{{ totalBullets() }} approved</span>
+      <button class="tailor-btn tailor-btn--ghost" (click)="approveAll()">
+        <span class="material-icons">done_all</span>
+        Approve All
+      </button>
+      <button class="tailor-btn tailor-btn--ghost"
+        [disabled]="isExportingPdf()"
+        (click)="downloadPdf()">
+        @if (isExportingPdf()) {
+          <div class="btn-spinner"></div> Exporting…
+        } @else {
+          <span class="material-icons">picture_as_pdf</span> PDF
+        }
+      </button>
+      <button class="tailor-btn tailor-btn--ghost tailor-btn--naukri"
+        [disabled]="isExportingNaukri()"
+        (click)="downloadNaukriDocx()"
+        title="Single-column DOCX optimised for Naukri / RChilli ATS">
+        @if (isExportingNaukri()) {
+          <div class="btn-spinner"></div> Exporting…
+        } @else {
+          <span class="material-icons">work_outline</span> Naukri DOCX
+        }
+      </button>
+      <button class="tailor-btn tailor-btn--primary"
+        [disabled]="isExporting()"
+        (click)="downloadDocx()">
+        @if (isExporting()) {
+          <div class="btn-spinner"></div> Exporting…
+        } @else {
+          <span class="material-icons">download</span> Download DOCX
+        }
+      </button>
+    </div>
+    }
+  </div>
+
+  <!-- ── Loading ─────────────────────────────────────────────────────── -->
+  @if (isLoading()) {
+  <div class="tailor-loading">
+    <div class="tailor-spinner"></div>
+    <div>
+      <p class="loading-title">Rewriting your bullets…</p>
+      <p class="loading-sub">This uses a local Ollama model — may take 15–30 s</p>
+    </div>
+  </div>
+  }
+
+  <!-- ── Error ───────────────────────────────────────────────────────── -->
+  @if (error() && !isLoading()) {
+  <div class="tailor-error">
+    <span class="material-icons">error_outline</span>
+    {{ error() }}
+    <button class="tailor-retry" (click)="tailor()">Retry</button>
+  </div>
+  }
+
+  <!-- ── Diff view ────────────────────────────────────────────────────── -->
+  @if (result() && !isLoading()) {
+  <div class="diff-view">
+
+    @for (section of result()!.sections; track section.title; let si = $index) {
+    <div class="diff-section">
+      <h3 class="diff-section__title">{{ section.title }}</h3>
+
+      @for (bullet of section.bullets; track bullet.original; let bi = $index) {
+      <div class="diff-bullet" [class.diff-bullet--approved]="bullet.approved">
+
+        <!-- Left: original -->
+        <div class="diff-col diff-col--original">
+          <span class="diff-col__label">Original</span>
+          <p class="diff-text">{{ bullet.original }}</p>
+        </div>
+
+        <!-- Toggle button -->
+        <button class="diff-toggle"
+          [class.diff-toggle--approved]="bullet.approved"
+          (click)="toggleBullet(si, bi)"
+          [title]="bullet.approved ? 'Switch back to original' : 'Use rewritten version'">
+          <span class="material-icons">
+            {{ bullet.approved ? 'check_circle' : 'swap_horiz' }}
+          </span>
+        </button>
+
+        <!-- Right: rewritten -->
+        <div class="diff-col diff-col--rewritten" [class.diff-col--active]="bullet.approved">
+          <span class="diff-col__label">AI Rewritten</span>
+          <p class="diff-text">{{ bullet.rewritten }}</p>
+        </div>
+
+      </div>
+      }
+    </div>
+    }
+
+  </div>
+  }
+
+</section>

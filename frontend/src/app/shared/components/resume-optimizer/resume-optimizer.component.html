@@ -1,0 +1,20 @@
+<section class="optimizer-panel animate-in">
+  <div class="optimizer-card">
+    <div class="optimizer-card__visual">
+      <div class="icon-pulse">
+        <span class="material-icons">auto_fix_high</span>
+      </div>
+    </div>
+    <div class="optimizer-card__content">
+      <div class="ui-pill-nav bg-success-light">High Match Detected</div>
+      <h2 class="mt-2">Optimize for this role?</h2>
+      <p>Since your profile matches <strong>{{ jobMatch.matchScore }}%</strong> of the JD, we can restructure your resume to highlight relevant experience and improve ATS rankings.</p>
+      
+      <div class="action-row mt-4">
+        <button class="ui-btn-primary" (click)="openTailor()">
+          <span class="material-icons">auto_fix_high</span> Tailor Resume to This JD
+        </button>
+      </div>
+    </div>
+  </div>
+</section>

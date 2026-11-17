@@ -1,0 +1,6 @@
+@ResumeAnalyzer.Api_HostAddress = http://localhost:5275
+
+GET {{ResumeAnalyzer.Api_HostAddress}}/weatherforecast/
+Accept: application/json
+
+###

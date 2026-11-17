@@ -1,0 +1,85 @@
+<div class="insight-cards">
+
+  <!-- Match Score -->
+  <div class="insight-card insight-card--match" [class]="matchClass()">
+    <div class="insight-card__body">
+      <div class="insight-card__text">
+        <p class="insight-card__label">Match Score</p>
+        <h3 class="insight-card__value">{{ matchScore() }}<span class="insight-card__unit">%</span></h3>
+        <span class="insight-card__badge">{{ matchLabel() }}</span>
+      </div>
+      <div class="insight-card__ring">
+        <svg viewBox="0 0 60 60" width="60" height="60">
+          <circle cx="30" cy="30" r="26" class="ring-track"/>
+          <circle cx="30" cy="30" r="26" class="ring-fill"
+            [style.stroke-dasharray]="matchDash() + ' ' + circumference"
+            [style.stroke-dashoffset]="0"
+            transform="rotate(-90 30 30)"/>
+        </svg>
+        <span class="insight-card__ring-icon material-icons">trending_up</span>
+      </div>
+    </div>
+    <div class="insight-card__footer">
+      <span class="material-icons">info_outline</span>
+      Based on your skills vs job description
+    </div>
+    @if (_jobMatch()?.summary) {
+    <div class="insight-card__summary">
+      {{ _jobMatch()!.summary }}
+    </div>
+    }
+  </div>
+
+  <!-- Missing Skills -->
+  <div class="insight-card insight-card--skills">
+    <div class="insight-card__body">
+      <div class="insight-card__text">
+        <p class="insight-card__label">Skills to Learn</p>
+        <h3 class="insight-card__value">{{ missingCount() }}<span class="insight-card__unit"> missing</span></h3>
+        <span class="insight-card__badge insight-card__badge--warn">
+          {{ missingCount() === 0 ? 'Complete' : 'Needs work' }}
+        </span>
+      </div>
+      <div class="insight-card__icon-wrap insight-card__icon-wrap--warn">
+        <span class="material-icons">psychology_alt</span>
+      </div>
+    </div>
+    @if (_jobMatch()?.missingSkills?.length) {
+    <div class="insight-card__chips">
+      @for (skill of _jobMatch()!.missingSkills.slice(0, 4); track skill) {
+      <span class="insight-chip" [class]="chipClass(skill)" [title]="evidenceFor(skill)">{{ skill }}</span>
+      }
+      @if ((_jobMatch()?.missingSkills?.length ?? 0) > 4) {
+      <span class="insight-chip insight-chip--more">+{{ (_jobMatch()?.missingSkills?.length ?? 0) - 4 }}</span>
+      }
+    </div>
+    }
+  </div>
+
+  <!-- Interview Readiness -->
+  <div class="insight-card insight-card--readiness">
+    <div class="insight-card__body">
+      <div class="insight-card__text">
+        <p class="insight-card__label">Interview Ready</p>
+        <h3 class="insight-card__value">{{ readinessScore() }}<span class="insight-card__unit">%</span></h3>
+        <span class="insight-card__badge insight-card__badge--green">
+          {{ readinessScore() >= 80 ? 'Ready' : readinessScore() >= 60 ? 'Almost' : 'Prepare more' }}
+        </span>
+      </div>
+      <div class="insight-card__ring">
+        <svg viewBox="0 0 60 60" width="60" height="60">
+          <circle cx="30" cy="30" r="26" class="ring-track"/>
+          <circle cx="30" cy="30" r="26" class="ring-fill ring-fill--green"
+            [style.stroke-dasharray]="readinessDash() + ' ' + circumference"
+            transform="rotate(-90 30 30)"/>
+        </svg>
+        <span class="insight-card__ring-icon material-icons">school</span>
+      </div>
+    </div>
+    <div class="insight-card__footer">
+      <span class="material-icons">info_outline</span>
+      {{ hasRealReadiness() ? 'From gap analysis' : 'Estimated from match score' }}
+    </div>
+  </div>
+
+</div>

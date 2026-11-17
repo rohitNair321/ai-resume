@@ -1,0 +1,170 @@
+<div class="practice-panel" @fadeUp>
+
+  <!-- Loading -->
+  <div *ngIf="phase() === 'loading'" class="practice-panel__loading">
+    <div class="spinner"></div>
+    <p>{{ isStarting() ? 'Generating practice questions…' : 'Loading practice session…' }}</p>
+  </div>
+
+  <!-- Error -->
+  <div *ngIf="errorMsg() && phase() !== 'loading'" class="practice-error">
+    <span class="material-icons">error_outline</span>
+    <p>{{ errorMsg() }}</p>
+  </div>
+
+  <!-- Question Phase -->
+  <ng-container *ngIf="phase() === 'question' && currentQuestion()">
+    <div class="practice-header">
+      <div class="practice-header__meta">
+        <span class="skill-badge">{{ currentQuestion()!.skill }}</span>
+        <span class="progress-text">{{ currentIndex() + 1 }} / {{ totalQuestions() }}</span>
+      </div>
+      <div class="progress-bar">
+        <div class="progress-bar__fill" [style.width.%]="progressPct()"></div>
+      </div>
+    </div>
+
+    <div class="question-card" @slideIn>
+      <div class="question-card__header">
+        <span class="material-icons question-icon">quiz</span>
+        <h3 class="question-card__text">{{ currentQuestion()!.question }}</h3>
+      </div>
+
+      <div *ngIf="currentQuestion()!.expectedKeyPoints?.length" class="key-points">
+        <p class="key-points__label">Key concepts to cover:</p>
+        <div class="key-points__chips">
+          <span *ngFor="let kp of currentQuestion()!.expectedKeyPoints" class="kp-chip">{{ kp }}</span>
+        </div>
+      </div>
+
+      <div class="answer-box">
+        <textarea
+          class="answer-textarea"
+          placeholder="Type your answer here…"
+          [value]="answerText()"
+          (input)="answerText.set($any($event.target).value); onTextareaInput($event)"
+          rows="5"
+        ></textarea>
+
+        <div class="answer-actions">
+          <button class="btn btn--ghost" (click)="skipQuestion()" [disabled]="isSubmitting()">
+            Skip
+          </button>
+          <button
+            class="btn btn--primary"
+            (click)="submitAnswer()"
+            [disabled]="!canSubmit()"
+          >
+            <span class="material-icons" *ngIf="!isSubmitting()">send</span>
+            <span class="spinner spinner--sm" *ngIf="isSubmitting()"></span>
+            {{ isSubmitting() ? 'Evaluating…' : 'Submit Answer' }}
+          </button>
+        </div>
+      </div>
+    </div>
+  </ng-container>
+
+  <!-- Feedback Phase -->
+  <ng-container *ngIf="phase() === 'feedback' && currentFeedback()">
+    <div class="practice-header">
+      <div class="practice-header__meta">
+        <span class="skill-badge">{{ currentFeedback()!.skill }}</span>
+        <span class="progress-text">{{ currentIndex() + 1 }} / {{ totalQuestions() }}</span>
+      </div>
+      <div class="progress-bar">
+        <div class="progress-bar__fill" [style.width.%]="progressPct()"></div>
+      </div>
+    </div>
+
+    <div class="feedback-card" @slideIn>
+      <div class="feedback-card__score-row">
+        <div class="score-badge" [class]="scoreClass(currentFeedback()!.score)">
+          <span class="score-badge__value">{{ currentFeedback()!.score }}</span>
+          <span class="score-badge__max">/ 10</span>
+        </div>
+        <div>
+          <p class="score-label">{{ scoreLabel(currentFeedback()!.score) }}</p>
+          <p class="question-replay">{{ currentFeedback()!.question }}</p>
+        </div>
+      </div>
+
+      <div class="feedback-section">
+        <h4 class="feedback-section__title">
+          <span class="material-icons">feedback</span> AI Feedback
+        </h4>
+        <p class="feedback-section__text">{{ currentFeedback()!.feedback }}</p>
+      </div>
+
+      <div *ngIf="currentFeedback()!.improvedAnswer" class="feedback-section feedback-section--improved">
+        <h4 class="feedback-section__title">
+          <span class="material-icons">auto_fix_high</span> Model Answer
+        </h4>
+        <p class="feedback-section__text">{{ currentFeedback()!.improvedAnswer }}</p>
+      </div>
+
+      <div class="your-answer">
+        <h4 class="your-answer__title">Your answer</h4>
+        <p class="your-answer__text">{{ currentFeedback()!.answer }}</p>
+      </div>
+
+      <div class="feedback-actions">
+        <button class="btn btn--primary" (click)="nextQuestion()">
+          {{ currentIndex() + 1 >= totalQuestions() ? 'See Results' : 'Next Question' }}
+          <span class="material-icons">arrow_forward</span>
+        </button>
+      </div>
+    </div>
+  </ng-container>
+
+  <!-- Complete Phase -->
+  <div *ngIf="phase() === 'complete'" class="complete-card" @fadeUp>
+    <div class="complete-card__icon">🎉</div>
+    <h2 class="complete-card__title">Practice Complete!</h2>
+
+    <div class="complete-stats">
+      <div class="stat-ring">
+        <svg viewBox="0 0 100 100" width="100" height="100">
+          <circle cx="50" cy="50" r="44" class="ring-bg" />
+          <circle
+            cx="50" cy="50" r="44"
+            class="ring-fill"
+            [style.stroke]="scoreColor()"
+            [style.stroke-dashoffset]="276.46 - (avgScore() / 10) * 276.46"
+            stroke-dasharray="276.46"
+            transform="rotate(-90 50 50)"
+          />
+        </svg>
+        <div class="stat-ring__label">
+          <span [style.color]="scoreColor()">{{ avgScore() }}</span>
+          <small>/ 10 avg</small>
+        </div>
+      </div>
+      <div class="complete-stats__detail">
+        <p><strong>{{ answers().length }}</strong> question{{ answers().length !== 1 ? 's' : '' }} answered</p>
+        <p>{{ scoreLabel(avgScore()) }} performance</p>
+      </div>
+    </div>
+
+    <!-- Answer breakdown -->
+    <div class="breakdown">
+      <h3 class="breakdown__title">Answer Breakdown</h3>
+      <div class="breakdown__list">
+        <div *ngFor="let a of answers(); let i = index" class="breakdown__item">
+          <div class="breakdown__item-header">
+            <span class="breakdown__skill">{{ a.skill }}</span>
+            <span class="breakdown__score" [class]="scoreClass(a.score)">{{ a.score }}/10</span>
+          </div>
+          <p class="breakdown__question">{{ a.question }}</p>
+          <p class="breakdown__feedback">{{ a.feedback }}</p>
+        </div>
+      </div>
+    </div>
+
+    <div class="complete-actions">
+      <button class="btn btn--secondary" (click)="restart()">
+        <span class="material-icons">replay</span> Practice Again
+      </button>
+    </div>
+  </div>
+
+</div>

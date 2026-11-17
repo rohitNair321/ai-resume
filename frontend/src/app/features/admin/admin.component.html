@@ -1,0 +1,433 @@
+<div class="admin-shell">
+
+  <!-- ── Left nav ──────────────────────────────────────────────────────────── -->
+  <nav class="admin-nav">
+    <div class="admin-nav__brand">
+      <span class="material-icons">admin_panel_settings</span>
+      <span>Admin</span>
+    </div>
+
+    <button class="admin-nav__item" [class.active]="activeView() === 'overview'"
+      (click)="setView('overview')">
+      <span class="material-icons">bar_chart</span> Overview
+    </button>
+
+    <button class="admin-nav__item" [class.active]="activeView() === 'users'"
+      (click)="setView('users')">
+      <span class="material-icons">people_outline</span>
+      Users
+      @if (totalUsers() > 0) {
+      <span class="admin-nav__badge">{{ totalUsers() }}</span>
+      }
+    </button>
+
+    <button class="admin-nav__item" [class.active]="activeView() === 'feedback'"
+      (click)="setView('feedback')">
+      <span class="material-icons">rate_review</span> Feedback
+    </button>
+
+    <a class="admin-nav__back" routerLink="/">
+      <span class="material-icons">arrow_back</span> Back to App
+    </a>
+  </nav>
+
+  <!-- ── Main content ───────────────────────────────────────────────────────── -->
+  <main class="admin-content">
+
+    <!-- ── OVERVIEW ──────────────────────────────────────────────────────────── -->
+    @if (activeView() === 'overview') {
+
+      @if (isLoadingStats()) {
+      <div class="admin-loading">
+        <span class="material-icons">hourglass_empty</span>
+        Loading platform stats…
+      </div>
+      } @else if (stats()) {
+
+        <!-- Stat cards row -->
+        <div class="stat-cards">
+          <div class="stat-card">
+            <span class="stat-card__label">Total Users</span>
+            <span class="stat-card__value">{{ stats()!.totalUsers }}</span>
+          </div>
+          <div class="stat-card">
+            <span class="stat-card__label">Active This Week</span>
+            <span class="stat-card__value">{{ stats()!.activeThisWeek }}</span>
+          </div>
+          <div class="stat-card">
+            <span class="stat-card__label">Active This Month</span>
+            <span class="stat-card__value">{{ stats()!.activeThisMonth }}</span>
+          </div>
+          <div class="stat-card">
+            <span class="stat-card__label">Resumes Uploaded</span>
+            <span class="stat-card__value">{{ stats()!.totalResumes }}</span>
+          </div>
+        </div>
+
+        <!-- Conversion + revenue (Phase 15.3) -->
+        <div class="stat-cards">
+          <div class="stat-card">
+            <span class="stat-card__label">Paid Users</span>
+            <span class="stat-card__value">{{ stats()!.paidUsers }}</span>
+            <span class="stat-card__sub">{{ stats()!.plans.pro }} Pro · {{ stats()!.plans.premium }} Premium</span>
+          </div>
+          <div class="stat-card">
+            <span class="stat-card__label">Paid Conversion</span>
+            <span class="stat-card__value">{{ pct(stats()!.paidConversionRate) }}</span>
+            <span class="stat-card__sub">{{ stats()!.plans.free }} free users</span>
+          </div>
+          <div class="stat-card">
+            <span class="stat-card__label">Active Subscriptions</span>
+            <span class="stat-card__value">{{ stats()!.activeSubscriptions }}</span>
+          </div>
+          <div class="stat-card stat-card--pending">
+            <span class="stat-card__label">MRR</span>
+            <span class="stat-card__value">—</span>
+            <span class="stat-card__sub">{{ stats()!.revenue.note }}</span>
+          </div>
+        </div>
+
+        <!-- Engagement funnel (pure CSS horizontal bars) -->
+        <div class="admin-card">
+          <h3 class="admin-card__title">User Engagement Funnel</h3>
+          <div class="funnel">
+            @for (step of stats()!.funnelSteps; track step.label) {
+            <div class="funnel__row">
+              <span class="funnel__label">{{ step.label }}</span>
+              <div class="funnel__bar-wrap">
+                <div class="funnel__bar"
+                  [style.width.%]="funnelMax() > 0 ? (step.count / funnelMax()) * 100 : 0">
+                </div>
+              </div>
+              <span class="funnel__count">{{ step.count }}</span>
+            </div>
+            }
+          </div>
+        </div>
+
+        <!-- Daily active users sparkline -->
+        <div class="admin-card">
+          <h3 class="admin-card__title">Daily Active Users — Last 30 Days</h3>
+          <div class="sparkline">
+            @for (day of stats()!.dailyActiveUsers; track day.date) {
+            <div class="sparkline__bar-wrap" [title]="day.date + ': ' + day.count + ' active'">
+              <div class="sparkline__bar"
+                [style.height.%]="barHeightPct(day.count, dauMax())">
+              </div>
+            </div>
+            }
+          </div>
+          <div class="sparkline__labels">
+            <span>30 days ago</span>
+            <span>Today</span>
+          </div>
+        </div>
+
+        <!-- Daily signups sparkline -->
+        <div class="admin-card">
+          <h3 class="admin-card__title">Daily Signups — Last 30 Days</h3>
+          <div class="sparkline sparkline--green">
+            @for (day of stats()!.dailySignups; track day.date) {
+            <div class="sparkline__bar-wrap" [title]="day.date + ': ' + day.count + ' signups'">
+              <div class="sparkline__bar"
+                [style.height.%]="barHeightPct(day.count, signupMax())">
+              </div>
+            </div>
+            }
+          </div>
+          <div class="sparkline__labels">
+            <span>30 days ago</span>
+            <span>Today</span>
+          </div>
+        </div>
+
+      } @else {
+      <div class="admin-loading">Failed to load stats. Check backend connection.</div>
+      }
+    }
+
+    <!-- ── USERS ──────────────────────────────────────────────────────────────── -->
+    @if (activeView() === 'users') {
+
+      <div class="admin-toolbar">
+        <input type="text" placeholder="Search by name or email…"
+          [ngModel]="searchQuery()"
+          (ngModelChange)="searchQuery.set($event)"
+          (keyup.enter)="onSearch()"
+          class="admin-search" />
+        <button class="admin-btn" (click)="onSearch()">Search</button>
+        <span class="admin-toolbar__count">{{ totalUsers() }} users total</span>
+      </div>
+
+      @if (isLoadingUsers()) {
+      <div class="admin-loading">Loading users…</div>
+      } @else {
+      <div class="users-table-wrap">
+        <table class="users-table">
+          <thead>
+            <tr>
+              <th>User</th>
+              <th>Joined</th>
+              <th>Last active</th>
+              <th>Resume</th>
+              <th>Questions</th>
+              <th>Mock</th>
+              <th>Roadmap</th>
+              <th>Score</th>
+              <th>Role</th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (user of users(); track user.id) {
+            <tr (click)="openUserDetail(user.id)" class="users-table__row">
+              <!-- User info -->
+              <td>
+                <div class="user-cell">
+                  <div class="user-cell__avatar">
+                    @if (user.avatarUrl) {
+                    <img [src]="user.avatarUrl" [alt]="user.name ?? user.email" />
+                    } @else {
+                    {{ (user.displayName ?? user.name ?? user.email).charAt(0).toUpperCase() }}
+                    }
+                  </div>
+                  <div>
+                    <div class="user-cell__name">{{ user.displayName ?? user.name ?? '—' }}</div>
+                    <div class="user-cell__email">{{ user.email }}</div>
+                  </div>
+                </div>
+              </td>
+              <td class="td-muted">{{ relativeTime(user.createdAt) }}</td>
+              <td class="td-muted">{{ relativeTime(user.lastActiveAt) }}</td>
+              <!-- Activity flags -->
+              <td><span class="flag" [class.flag--yes]="user.hasUploadedResume">{{ user.hasUploadedResume ? '✓' : '✗' }}</span></td>
+              <td><span class="flag" [class.flag--yes]="user.hasAttemptedQuestion">{{ user.hasAttemptedQuestion ? '✓' : '✗' }}</span></td>
+              <td><span class="flag" [class.flag--yes]="user.hasMockInterview">{{ user.hasMockInterview ? '✓' : '✗' }}</span></td>
+              <td><span class="flag" [class.flag--yes]="user.hasPrepRoadmap">{{ user.hasPrepRoadmap ? '✓' : '✗' }}</span></td>
+              <!-- Engagement score chip -->
+              <td>
+                <span class="score-chip score-chip--{{ engagementColour(user.engagementScore) }}">
+                  {{ user.engagementScore }}
+                </span>
+              </td>
+              <!-- Role badge -->
+              <td>
+                <span class="role-badge role-badge--{{ user.role.toLowerCase() }}">
+                  {{ user.role }}
+                </span>
+              </td>
+              <!-- Role change dropdown (click stops row propagation) -->
+              <td (click)="$event.stopPropagation()">
+                <select class="role-select"
+                  [value]="user.role"
+                  [disabled]="isUpdatingRole() === user.id"
+                  (change)="changeRole(user.id, $any($event.target).value)">
+                  <option value="USER">USER</option>
+                  <option value="SUPER_ADMIN">SUPER_ADMIN</option>
+                  <option value="BANNED">BANNED</option>
+                </select>
+              </td>
+            </tr>
+            } @empty {
+            <tr>
+              <td colspan="10" class="td-empty">No users found.</td>
+            </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+      }
+    }
+
+    <!-- ── FEEDBACK (Phase 15.3) ──────────────────────────────────────────────── -->
+    @if (activeView() === 'feedback') {
+
+    @if (feedback(); as fb) {
+    <div class="stat-cards">
+      <div class="stat-card"><span class="stat-card__label">Submissions</span><span class="stat-card__value">{{ fb.summary.count }}</span></div>
+      <div class="stat-card"><span class="stat-card__label">Avg Rating</span><span class="stat-card__value">{{ fb.summary.avgRating }}<span class="stat-card__sub-inline">/5</span></span></div>
+      <div class="stat-card"><span class="stat-card__label">Promoters / Detractors</span><span class="stat-card__value">{{ fb.summary.promoters }} / {{ fb.summary.detractors }}</span></div>
+      <div class="stat-card"><span class="stat-card__label">Unread</span><span class="stat-card__value">{{ fb.summary.newCount }}</span></div>
+    </div>
+    }
+
+    <div class="admin-card">
+      <h3 class="admin-card__title">User Feedback</h3>
+
+      @if (isLoadingFeedback()) { <p class="admin-empty">Loading…</p> }
+
+      @if (!isLoadingFeedback() && (feedback()?.data?.length ?? 0) === 0) {
+      <p class="admin-empty">No feedback submissions yet.</p>
+      }
+
+      @if (feedback()?.data?.length) {
+      <div class="fb-list">
+        @for (item of feedback()!.data; track item.id) {
+        <div class="fb-item" [class.fb-item--new]="item.status === 'new'">
+          <div class="fb-item__head">
+            <span class="fb-stars">
+              @for (s of [1,2,3,4,5]; track s) {
+              <span class="material-icons" [class.on]="s <= item.rating">star</span>
+              }
+            </span>
+            <span class="fb-rec" [class]="recommendClass(item.recommend)">{{ item.recommend }}</span>
+            <span class="fb-who">{{ item.name || item.email || 'Anonymous' }}</span>
+            <span class="fb-date">{{ item.createdAt | date:'MMM d, y' }}</span>
+            <select class="fb-status" [ngModel]="item.status" (ngModelChange)="setFeedbackStatus(item, $event)">
+              @for (st of feedbackStatuses; track st) { <option [value]="st">{{ st }}</option> }
+            </select>
+          </div>
+          @if (item.suggestions) { <p class="fb-text">{{ item.suggestions }}</p> }
+          @if (item.features.length) {
+          <div class="fb-features">
+            @for (f of item.features; track f) { <span class="fb-tag">{{ f }}</span> }
+            @if (item.page) { <span class="fb-page">from {{ item.page }}</span> }
+          </div>
+          }
+        </div>
+        }
+      </div>
+      }
+    </div>
+    }
+
+  </main>
+
+  <!-- ── User detail slide-over ─────────────────────────────────────────────── -->
+  @if (selectedUser()) {
+  <div class="detail-backdrop" (click)="closeUserDetail()"></div>
+  <div class="detail-panel">
+
+    <div class="detail-panel__header">
+      <div class="user-cell">
+        <div class="user-cell__avatar user-cell__avatar--lg">
+          @if (selectedUser()!.avatarUrl) {
+          <img [src]="selectedUser()!.avatarUrl!" [alt]="selectedUser()!.email" />
+          } @else {
+          {{ (selectedUser()!.displayName ?? selectedUser()!.name ?? selectedUser()!.email).charAt(0).toUpperCase() }}
+          }
+        </div>
+        <div>
+          <div class="detail-panel__name">{{ selectedUser()!.displayName ?? selectedUser()!.name ?? '—' }}</div>
+          <div class="detail-panel__email">{{ selectedUser()!.email }}</div>
+        </div>
+      </div>
+      <button class="detail-panel__close" (click)="closeUserDetail()" aria-label="Close">
+        <span class="material-icons">close</span>
+      </button>
+    </div>
+
+    <div class="detail-panel__body">
+
+      <div class="detail-meta">
+        <span>Joined {{ relativeTime(selectedUser()!.createdAt) }}</span>
+        <span>·</span>
+        <span>Last active {{ relativeTime(selectedUser()!.lastActiveAt) }}</span>
+        <span>·</span>
+        <span class="role-badge role-badge--{{ selectedUser()!.role.toLowerCase() }}">
+          {{ selectedUser()!.role }}
+        </span>
+        @if (selectedUser()!.plan && selectedUser()!.plan !== 'free') {
+        <span class="plan-badge">{{ selectedUser()!.plan }}</span>
+        }
+      </div>
+
+      <!-- Block / unblock (Phase 16.x) -->
+      <div class="detail-actions">
+        @if (selectedUser()!.role === 'BANNED') {
+        <button class="detail-action detail-action--unblock" (click)="changeRole(selectedUser()!.id, 'USER')">
+          <span class="material-icons">lock_open</span> Unblock account
+        </button>
+        } @else {
+        <button class="detail-action detail-action--block" (click)="changeRole(selectedUser()!.id, 'BANNED')">
+          <span class="material-icons">block</span> Block account
+        </button>
+        }
+      </div>
+
+      <!-- Engagement score ring (SVG) -->
+      <div class="engagement-ring">
+        <svg viewBox="0 0 60 60" width="72" height="72">
+          <circle cx="30" cy="30" r="24" fill="none" stroke="var(--border)" stroke-width="4"/>
+          <circle cx="30" cy="30" r="24" fill="none"
+            [attr.stroke]="selectedUser()!.engagementScore >= 70 ? 'var(--success, #22c55e)' :
+                           selectedUser()!.engagementScore >= 40 ? 'var(--warning, #f59e0b)' : '#ef4444'"
+            stroke-width="4"
+            stroke-linecap="round"
+            [attr.stroke-dasharray]="(selectedUser()!.engagementScore / 100) * 150.8 + ' 150.8'"
+            transform="rotate(-90 30 30)"/>
+        </svg>
+        <div class="engagement-ring__label">
+          <span class="engagement-ring__value">{{ selectedUser()!.engagementScore }}</span>
+          <span class="engagement-ring__sub">/ 100</span>
+        </div>
+      </div>
+
+      <!-- Activity checklist -->
+      <div class="activity-list">
+        <div class="activity-item" [class.activity-item--done]="selectedUser()!.hasUploadedResume">
+          <span class="material-icons">{{ selectedUser()!.hasUploadedResume ? 'check_circle' : 'radio_button_unchecked' }}</span>
+          <span>Uploaded {{ selectedUser()!.resumeCount }} resume{{ selectedUser()!.resumeCount !== 1 ? 's' : '' }}</span>
+        </div>
+        <div class="activity-item" [class.activity-item--done]="selectedUser()!.hasAttemptedQuestion">
+          <span class="material-icons">{{ selectedUser()!.hasAttemptedQuestion ? 'check_circle' : 'radio_button_unchecked' }}</span>
+          <span>Attempted {{ selectedUser()!.questionAttempts }} question set{{ selectedUser()!.questionAttempts !== 1 ? 's' : '' }}</span>
+        </div>
+        <div class="activity-item" [class.activity-item--done]="selectedUser()!.hasMockInterview">
+          <span class="material-icons">{{ selectedUser()!.hasMockInterview ? 'check_circle' : 'radio_button_unchecked' }}</span>
+          <span>Completed {{ selectedUser()!.mockInterviewCount }} mock interview{{ selectedUser()!.mockInterviewCount !== 1 ? 's' : '' }}</span>
+        </div>
+        <div class="activity-item" [class.activity-item--done]="selectedUser()!.hasPrepRoadmap">
+          <span class="material-icons">{{ selectedUser()!.hasPrepRoadmap ? 'check_circle' : 'radio_button_unchecked' }}</span>
+          <span>{{ selectedUser()!.hasPrepRoadmap ? 'Built a prep roadmap' : 'No prep roadmap yet' }}</span>
+        </div>
+        <div class="activity-item" [class.activity-item--done]="selectedUser()!.chatSessionCount > 0">
+          <span class="material-icons">{{ selectedUser()!.chatSessionCount > 0 ? 'check_circle' : 'radio_button_unchecked' }}</span>
+          <span>{{ selectedUser()!.chatSessionCount }} analysis session{{ selectedUser()!.chatSessionCount !== 1 ? 's' : '' }}</span>
+        </div>
+        @if ((selectedUser()!.jobTrackerCount ?? 0) > 0) {
+        <div class="activity-item activity-item--done">
+          <span class="material-icons">check_circle</span>
+          <span>{{ selectedUser()!.jobTrackerCount }} job{{ selectedUser()!.jobTrackerCount !== 1 ? 's' : '' }} tracked · {{ selectedUser()!.appliedCount }} applied</span>
+        </div>
+        }
+        @if ((selectedUser()!.gapPracticeCount ?? 0) > 0 || (selectedUser()!.reviewCount ?? 0) > 0) {
+        <div class="activity-item activity-item--done">
+          <span class="material-icons">check_circle</span>
+          <span>{{ selectedUser()!.gapPracticeCount }} gap-practice · {{ selectedUser()!.reviewCount }} review attempts</span>
+        </div>
+        }
+      </div>
+
+      <!-- Sections used -->
+      @if (selectedUser()!.sectionsUsed?.length) {
+      <div class="sections-used">
+        <h4>Sections used</h4>
+        <div class="sections-used__chips">
+          @for (s of selectedUser()!.sectionsUsed; track s) {
+          <span class="section-chip">{{ s }}</span>
+          }
+        </div>
+      </div>
+      }
+
+      <!-- Recent sessions -->
+      @if (selectedUser()!.recentSessions?.length) {
+      <div class="recent-sessions">
+        <h4>Recent sessions</h4>
+        @for (s of selectedUser()!.recentSessions; track s.createdAt) {
+        <div class="recent-session">
+          <span class="recent-session__title">{{ s.title }}</span>
+          @if (s.matchScore !== null) {
+          <span class="recent-session__score">{{ s.matchScore }}%</span>
+          }
+        </div>
+        }
+      </div>
+      }
+
+    </div>
+  </div>
+  }
+
+</div>

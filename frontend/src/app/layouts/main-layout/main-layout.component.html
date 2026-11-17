@@ -1,0 +1,38 @@
+<div class="app-shell" [attr.data-layout]="appConfig.appConfiguration.type"
+  [attr.data-collapsed]="appConfig.appConfiguration.collapsed" [attr.data-mobile]="appConfig.appConfiguration.isMobile">
+
+  <app-navigation class="app-shell__topbar" [config]="appConfig">
+  </app-navigation>
+
+  <app-sidebar class="app-shell__sidebar" (collapseChange)="onSidebarCollapse($event)">
+  </app-sidebar>
+
+  @if (appConfig.appConfiguration.isMobile && !appConfig.appConfiguration.collapsed) {
+  <div class="app-shell__backdrop" (click)="appConfig.appConfiguration.collapsed = true" aria-hidden="true">
+  </div>
+  }
+
+  <main class="app-shell__content">
+
+    <!-- Hide "Career Dashboard" header on full-page routes (resume builder, etc.) -->
+    @if (!isFullPage()) {
+    <div class="content-header">
+      <h1 class="content-header__title">Career Dashboard</h1>
+      <p class="content-header__sub">AI-powered career insights & preparation</p>
+    </div>
+    }
+
+    <div class="content-body">
+      <router-outlet></router-outlet>
+    </div>
+
+    <!-- <app-footer></app-footer> -->
+  </main>
+
+</div>
+
+<p-confirmDialog></p-confirmDialog>
+
+<!-- Floating "See it in action" button — opens workflow animation modal -->
+<app-workflow-fab></app-workflow-fab>
+<app-upgrade-modal></app-upgrade-modal>

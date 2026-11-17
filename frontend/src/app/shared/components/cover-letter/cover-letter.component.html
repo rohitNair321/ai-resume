@@ -1,0 +1,78 @@
+<section class="cl-panel" @fadeUp>
+
+  <!-- ── Header ─────────────────────────────────────────────────────── -->
+  <div class="cl-header">
+    <div>
+      <span class="cl-badge">
+        <span class="material-icons">description</span>
+        Cover Letter
+      </span>
+      <h2 class="cl-title">AI-Generated Cover Letter</h2>
+      <p class="cl-subtitle">Tailored to the job description. Edit freely before sending.</p>
+    </div>
+
+    <!-- Tone chips -->
+    <div class="tone-chips">
+      @for (t of tones; track t.id) {
+      <button class="tone-chip"
+        [class.tone-chip--active]="selectedTone() === t.id"
+        [title]="t.desc"
+        (click)="selectedTone.set(t.id); generate()">
+        <span class="material-icons">{{ t.icon }}</span>
+        {{ t.label }}
+      </button>
+      }
+    </div>
+  </div>
+
+  <!-- ── Loading ─────────────────────────────────────────────────────── -->
+  @if (isLoading()) {
+  <div class="cl-loading">
+    <div class="cl-spinner"></div>
+    <p>Writing your cover letter…</p>
+  </div>
+  }
+
+  <!-- ── Error ───────────────────────────────────────────────────────── -->
+  @if (error() && !isLoading()) {
+  <div class="cl-error">
+    <span class="material-icons">error_outline</span>
+    {{ error() }}
+    <button class="cl-retry" (click)="generate()">Retry</button>
+  </div>
+  }
+
+  <!-- ── Letter ──────────────────────────────────────────────────────── -->
+  @if (letterText() && !isLoading()) {
+  <div class="cl-body">
+
+    <div class="cl-toolbar">
+      <span class="cl-wordcount">{{ wordCount() }} words</span>
+      <div class="cl-actions">
+        <button class="cl-btn cl-btn--copy" (click)="copyToClipboard()">
+          <span class="material-icons">{{ copied() ? 'check' : 'content_copy' }}</span>
+          {{ copied() ? 'Copied!' : 'Copy' }}
+        </button>
+        <button class="cl-btn cl-btn--download" (click)="downloadTxt()">
+          <span class="material-icons">download</span>
+          Download .txt
+        </button>
+        <button class="cl-btn cl-btn--regen" (click)="generate()">
+          <span class="material-icons">refresh</span>
+          Regenerate
+        </button>
+      </div>
+    </div>
+
+    <textarea
+      class="cl-textarea"
+      [value]="letterText()"
+      (input)="letterText.set($any($event.target).value)"
+      spellcheck="true"
+      rows="18">
+    </textarea>
+
+  </div>
+  }
+
+</section>

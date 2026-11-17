@@ -1,0 +1,10 @@
+bin/
+obj/
+.vs/
+*.user
+uploads/
+
+# Local secrets — production uses environment variables
+# (ConnectionStrings__Default, Google__ClientId, Google__ClientSecret,
+#  Ai__Nvidia__ApiKey, JobApis__JSearchApiKey, ...)
+ResumeAnalyzer.Api/ResumeAnalyzer.Api/appsettings.Development.json

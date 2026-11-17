@@ -1,0 +1,19 @@
+/* PrepAI default tokens — overridden by styles.scss :root and [data-theme] selectors */
+:root {
+  --background:   #f9fafb;
+  --surface:      #ffffff;
+  --surface-alt:  #f0fdf4;
+  --text-primary: #111827;
+  --text-secondary:#374151;
+  --text-muted:   #6b7280;
+  --primary:      #16a34a;
+  --accent:       #059669;
+  --border:       #d1fae5;
+  --success:      #16a34a;
+  --warning:      #d97706;
+  --error:        #dc2626;
+  --bg-primary:   var(--background);
+  --bg-secondary: var(--surface);
+  --border-color: var(--border);
+  --accent-color: var(--accent);
+}
