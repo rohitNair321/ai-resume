@@ -47,18 +47,15 @@ services:
         sync: false
       - key: Google__ClientSecret
         sync: false
-      # Render's `fromService` does not support `property: url` on web/static services.
-      # If Render appends a suffix to your service name (e.g. prepai-frontend-xxxx.onrender.com),
-      # update these three URLs once in Render's Environment tab after first deploy.
+      # Live Render service URLs (kept in sync with assigned .onrender.com domains)
       - key: App__FrontendUrl
-        value: https://prepai-frontend.onrender.com
+        value: https://prepai-frontend-ov57.onrender.com
       - key: App__CorsOrigins
-        value: https://prepai-frontend.onrender.com
+        value: https://prepai-frontend-ov57.onrender.com
       - key: App__BackendUrl
-        value: https://prepai-api.onrender.com
-      # Google OAuth callback must match what's registered in Google Console:
-      #   https://<your-prepai-api-domain>/auth/google/callback
-      # (register it after the API's URL is assigned).
+        value: https://prepai-api-1za3.onrender.com
+      # Google OAuth callback registered in Google Cloud Console:
+      #   https://prepai-api-1za3.onrender.com/auth/google/callback
 
   # ── Frontend (Angular, static site) ─────────────────────────────────────────
   # Builds the browser bundle only (SSR output ignored) and injects the API URL
@@ -72,9 +69,8 @@ services:
       npm run build
     staticPublishPath: ./frontend/dist/portfolio-site/browser
     envVars:
-      # Update in Render Environment tab if prepai-api gets a random suffix
       - key: API_BASE_URL
-        value: https://prepai-api.onrender.com
+        value: https://prepai-api-1za3.onrender.com
     routes:
       # SPA fallback: every non-file path serves index.html
       - type: rewrite
