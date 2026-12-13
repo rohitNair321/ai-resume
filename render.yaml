@@ -1,12 +1,11 @@
 # Render Blueprint — PrepAI
 # In Render: New → Blueprint → connect this repo. Render reads this file and
-# creates the three services below. Secrets (sync: false) are entered once in the
-# Render dashboard — they are never committed. Wired values (fromService) are
-# filled in automatically from the other services.
+# creates the two services below. Secrets (sync: false) are entered once in the
+# Render dashboard — they are never committed.
 #
 # NOTE: This blueprint targets a CROSS-ORIGIN setup (frontend and API on separate
 # Render URLs). The backend already emits SameSite=None; Secure cookies in
-# production for this. Adjust `region`/`plan` as needed.
+# production for this. Change `plan: free` to `starter` when ready for always-on prod.
 
 services:
   # ── Backend API (.NET 8, Docker) ────────────────────────────────────────────
@@ -16,7 +15,7 @@ services:
     dockerfilePath: ./backend/Dockerfile
     dockerContext: ./backend
     region: singapore            # closest Render region to ap-south-1 Supabase
-    plan: starter
+    plan: free                   # $0 for beta testing (change to `starter` for always-on prod)
     healthCheckPath: /health
     envVars:
       - key: ASPNETCORE_ENVIRONMENT
@@ -48,20 +47,22 @@ services:
         sync: false
       - key: Google__ClientSecret
         sync: false
-      # Wired automatically from the frontend service URL:
+      # Render's `fromService` does not support `property: url` on web/static services.
+      # If Render appends a suffix to your service name (e.g. prepai-frontend-xxxx.onrender.com),
+      # update these three URLs once in Render's Environment tab after first deploy.
       - key: App__FrontendUrl
-        fromService: { type: web, name: prepai-frontend, property: url }
+        value: https://prepai-frontend.onrender.com
       - key: App__CorsOrigins
-        fromService: { type: web, name: prepai-frontend, property: url }
+        value: https://prepai-frontend.onrender.com
       - key: App__BackendUrl
-        fromService: { type: web, name: prepai-api, property: url }
+        value: https://prepai-api.onrender.com
       # Google OAuth callback must match what's registered in Google Console:
-      #   https://prepai-api.onrender.com/auth/google/callback
+      #   https://<your-prepai-api-domain>/auth/google/callback
       # (register it after the API's URL is assigned).
 
   # ── Frontend (Angular, static site) ─────────────────────────────────────────
   # Builds the browser bundle only (SSR output ignored) and injects the API URL
-  # into environments.prod.ts at build time from the wired API_BASE_URL env var.
+  # into environments.prod.ts at build time from the API_BASE_URL env var.
   - type: web
     name: prepai-frontend
     runtime: static
@@ -71,8 +72,9 @@ services:
       npm run build
     staticPublishPath: ./frontend/dist/portfolio-site/browser
     envVars:
+      # Update in Render Environment tab if prepai-api gets a random suffix
       - key: API_BASE_URL
-        fromService: { type: web, name: prepai-api, property: url }
+        value: https://prepai-api.onrender.com
     routes:
       # SPA fallback: every non-file path serves index.html
       - type: rewrite
