@@ -51,16 +51,16 @@
             <span class="stat-card__value">{{ stats()!.totalUsers }}</span>
           </div>
           <div class="stat-card">
-            <span class="stat-card__label">Active This Week</span>
-            <span class="stat-card__value">{{ stats()!.activeThisWeek }}</span>
+            <span class="stat-card__label">Active Sessions</span>
+            <span class="stat-card__value">{{ stats()!.activeSessions }}</span>
           </div>
           <div class="stat-card">
-            <span class="stat-card__label">Active This Month</span>
-            <span class="stat-card__value">{{ stats()!.activeThisMonth }}</span>
-          </div>
-          <div class="stat-card">
-            <span class="stat-card__label">Resumes Uploaded</span>
+            <span class="stat-card__label">Resumes Parsed</span>
             <span class="stat-card__value">{{ stats()!.totalResumes }}</span>
+          </div>
+          <div class="stat-card">
+            <span class="stat-card__label">Questions Generated</span>
+            <span class="stat-card__value">{{ stats()!.totalQuestionsGenerated }}</span>
           </div>
         </div>
 
@@ -157,7 +157,48 @@
           class="admin-search" />
         <button class="admin-btn" (click)="onSearch()">Search</button>
         <span class="admin-toolbar__count">{{ totalUsers() }} users total</span>
+        <button class="admin-btn admin-btn--add" type="button"
+          (click)="showCreateUser.set(true); createdTemporaryPassword.set('')">
+          <span class="material-icons">person_add</span> Add New User
+        </button>
       </div>
+
+      @if (showCreateUser()) {
+      <div class="admin-modal-backdrop" (click)="closeCreateUser()">
+        <section class="admin-modal" role="dialog" aria-modal="true" aria-labelledby="create-user-title"
+          (click)="$event.stopPropagation()">
+          <button class="admin-modal__close" type="button" aria-label="Close" (click)="closeCreateUser()">×</button>
+          <h2 id="create-user-title">Add a user</h2>
+          @if (!createdTemporaryPassword()) {
+          <p class="admin-modal__sub">A temporary password will be generated securely.</p>
+          @if (createUserError()) { <p class="admin-form-error" role="alert">{{ createUserError() }}</p> }
+          <label class="admin-field">Full name
+            <input [ngModel]="newUserName()" (ngModelChange)="newUserName.set($event)" autocomplete="name" />
+          </label>
+          <label class="admin-field">Email
+            <input type="email" [ngModel]="newUserEmail()" (ngModelChange)="newUserEmail.set($event)" autocomplete="email" />
+          </label>
+          <label class="admin-field">Role
+            <select [ngModel]="newUserRole()" (ngModelChange)="newUserRole.set($event)">
+              <option value="USER">Candidate</option>
+              <option value="SUPER_ADMIN">Admin</option>
+            </select>
+          </label>
+          <button class="admin-btn admin-btn--wide" [disabled]="isCreatingUser()" (click)="createUser()">
+            @if (isCreatingUser()) { Creating… } @else { Create user }
+          </button>
+          } @else {
+          <div class="temp-password-result" role="status">
+            <span class="material-icons">check_circle</span>
+            <h3>User successfully created</h3>
+            <p>Copy this temporary password now. It will not be shown again after closing.</p>
+            <code>{{ createdTemporaryPassword() }}</code>
+            <button class="admin-btn admin-btn--wide" (click)="copyTemporaryPassword()">Copy to Clipboard</button>
+          </div>
+          }
+        </section>
+      </div>
+      }
 
       @if (isLoadingUsers()) {
       <div class="admin-loading">Loading users…</div>
@@ -167,15 +208,12 @@
           <thead>
             <tr>
               <th>User</th>
-              <th>Joined</th>
+              <th>Tier</th>
+              <th>Quota</th>
+              <th>Bypass billing</th>
               <th>Last active</th>
-              <th>Resume</th>
-              <th>Questions</th>
-              <th>Mock</th>
-              <th>Roadmap</th>
-              <th>Score</th>
               <th>Role</th>
-              <th></th>
+              <th>Actions</th>
             </tr>
           </thead>
           <tbody>
@@ -197,19 +235,20 @@
                   </div>
                 </div>
               </td>
-              <td class="td-muted">{{ relativeTime(user.createdAt) }}</td>
-              <td class="td-muted">{{ relativeTime(user.lastActiveAt) }}</td>
-              <!-- Activity flags -->
-              <td><span class="flag" [class.flag--yes]="user.hasUploadedResume">{{ user.hasUploadedResume ? '✓' : '✗' }}</span></td>
-              <td><span class="flag" [class.flag--yes]="user.hasAttemptedQuestion">{{ user.hasAttemptedQuestion ? '✓' : '✗' }}</span></td>
-              <td><span class="flag" [class.flag--yes]="user.hasMockInterview">{{ user.hasMockInterview ? '✓' : '✗' }}</span></td>
-              <td><span class="flag" [class.flag--yes]="user.hasPrepRoadmap">{{ user.hasPrepRoadmap ? '✓' : '✗' }}</span></td>
-              <!-- Engagement score chip -->
-              <td>
-                <span class="score-chip score-chip--{{ engagementColour(user.engagementScore) }}">
-                  {{ user.engagementScore }}
-                </span>
+              <td><span class="plan-badge" [class.plan-badge--paid]="user.plan !== 'free'">{{ user.plan | titlecase }}</span></td>
+              <td class="td-muted">{{ user.monthlyResumeUsage ?? 0 }} / {{ user.monthlyResumeLimit === -1 ? 'Unlimited' : user.monthlyResumeLimit }}</td>
+              <td (click)="$event.stopPropagation()">
+                <button class="admin-switch" type="button" role="switch"
+                  [attr.aria-checked]="user.billingBypass"
+                  [attr.aria-label]="(user.billingBypass ? 'Disable' : 'Enable') + ' billing bypass for ' + user.email"
+                  [class.admin-switch--on]="user.billingBypass"
+                  [disabled]="isUpdatingBypass() === user.id"
+                  (click)="toggleBypass(user)">
+                  <span></span>
+                </button>
+                <span class="bypass-state">{{ user.billingBypass ? 'On' : 'Off' }}</span>
               </td>
+              <td class="td-muted">{{ relativeTime(user.lastActiveAt) }}</td>
               <!-- Role badge -->
               <td>
                 <span class="role-badge role-badge--{{ user.role.toLowerCase() }}">
@@ -222,76 +261,143 @@
                   [value]="user.role"
                   [disabled]="isUpdatingRole() === user.id"
                   (change)="changeRole(user.id, $any($event.target).value)">
-                  <option value="USER">USER</option>
-                  <option value="SUPER_ADMIN">SUPER_ADMIN</option>
+                  <option value="USER">Candidate</option>
+                  <option value="SUPER_ADMIN">Admin</option>
                   <option value="BANNED">BANNED</option>
                 </select>
+                <button class="delete-user-btn" type="button" [disabled]="isCurrentAdmin(user.id)"
+                  (click)="requestDelete(user)" aria-label="Delete user">
+                  <span class="material-icons">delete_outline</span> Delete
+                </button>
               </td>
             </tr>
             } @empty {
             <tr>
-              <td colspan="10" class="td-empty">No users found.</td>
+              <td colspan="7" class="td-empty">No users found.</td>
             </tr>
             }
           </tbody>
         </table>
+      </div>
+      <div class="admin-pagination">
+        <button class="admin-btn admin-btn--secondary" [disabled]="currentPage() <= 1" (click)="previousPage()">Previous</button>
+        <span>Page {{ currentPage() }} of {{ pageCount() }}</span>
+        <button class="admin-btn" [disabled]="currentPage() >= pageCount()" (click)="nextPage()">Next</button>
+      </div>
+      }
+      @if (deleteTarget(); as target) {
+      <div class="admin-modal-backdrop">
+        <section class="admin-modal admin-modal--confirm" role="alertdialog" aria-modal="true"
+          aria-labelledby="delete-user-title" aria-describedby="delete-user-copy">
+          <h2 id="delete-user-title">Are you sure?</h2>
+          <p id="delete-user-copy">Delete <strong>{{ target.displayName ?? target.name ?? target.email }}</strong>? Their resume uploads, analyses, and related records will also be removed.</p>
+          <div class="admin-modal__actions">
+            <button class="admin-btn admin-btn--secondary" (click)="deleteTarget.set(null)">Cancel</button>
+            <button class="delete-user-btn delete-user-btn--confirm" (click)="confirmDelete()">Delete user</button>
+          </div>
+        </section>
       </div>
       }
     }
 
     <!-- ── FEEDBACK (Phase 15.3) ──────────────────────────────────────────────── -->
     @if (activeView() === 'feedback') {
+    @if (isLoadingFeedback()) { <div class="admin-card"><p class="admin-empty">Loading feedback analytics…</p></div> }
 
-    @if (feedback(); as fb) {
-    <div class="stat-cards">
-      <div class="stat-card"><span class="stat-card__label">Submissions</span><span class="stat-card__value">{{ fb.summary.count }}</span></div>
-      <div class="stat-card"><span class="stat-card__label">Avg Rating</span><span class="stat-card__value">{{ fb.summary.avgRating }}<span class="stat-card__sub-inline">/5</span></span></div>
-      <div class="stat-card"><span class="stat-card__label">Promoters / Detractors</span><span class="stat-card__value">{{ fb.summary.promoters }} / {{ fb.summary.detractors }}</span></div>
-      <div class="stat-card"><span class="stat-card__label">Unread</span><span class="stat-card__value">{{ fb.summary.newCount }}</span></div>
-    </div>
+    @if (feedbackAnalytics(); as analytics) {
+    <section class="feedback-scorecards" aria-label="Feedback averages">
+      <article class="feedback-scorecard"><span class="feedback-scorecard__icon material-icons">description</span><span class="feedback-scorecard__label">Resume parsing accuracy</span><strong>{{ analytics.averageParsingAccuracy | number:'1.1-2' }}<small>/5</small></strong><span class="feedback-scorecard__foot">Average from {{ analytics.totalReviews }} reviews</span></article>
+      <article class="feedback-scorecard"><span class="feedback-scorecard__icon material-icons">psychology</span><span class="feedback-scorecard__label">Question relevance</span><strong>{{ analytics.averageQuestionRelevance | number:'1.1-2' }}<small>/5</small></strong><span class="feedback-scorecard__foot">Candidate question quality</span></article>
+      <article class="feedback-scorecard"><span class="feedback-scorecard__icon material-icons">draw</span><span class="feedback-scorecard__label">Workbench satisfaction</span><strong>{{ analytics.averageSatisfaction | number:'1.1-2' }}<small>/5</small></strong><span class="feedback-scorecard__foot">{{ analytics.totalReviews }} total reviews</span></article>
+    </section>
+
+    <section class="feedback-chart-grid" aria-label="Feedback rating distributions">
+      <article class="admin-card feedback-chart-card">
+        <h3 class="admin-card__title">Parsing accuracy ratings</h3>
+        @for (rating of [5, 4, 3, 2, 1]; track rating) {
+        <div class="feedback-dist-row"><span>{{ rating }} <span class="material-icons">star</span></span><div class="feedback-dist-track"><i [style.width.%]="distributionWidth(analytics.ratingDistributions.parsingAccuracy, rating)"></i></div><strong>{{ distributionCount(analytics.ratingDistributions.parsingAccuracy, rating) }}</strong></div>
+        }
+      </article>
+      <article class="admin-card feedback-chart-card">
+        <h3 class="admin-card__title">Question relevance ratings</h3>
+        @for (rating of [5, 4, 3, 2, 1]; track rating) {
+        <div class="feedback-dist-row"><span>{{ rating }} <span class="material-icons">star</span></span><div class="feedback-dist-track"><i [style.width.%]="distributionWidth(analytics.ratingDistributions.questionRelevance, rating)"></i></div><strong>{{ distributionCount(analytics.ratingDistributions.questionRelevance, rating) }}</strong></div>
+        }
+      </article>
+      <article class="admin-card feedback-chart-card">
+        <h3 class="admin-card__title">Workbench ratings</h3>
+        @for (rating of [5, 4, 3, 2, 1]; track rating) {
+        <div class="feedback-dist-row"><span>{{ rating }} <span class="material-icons">star</span></span><div class="feedback-dist-track"><i [style.width.%]="distributionWidth(analytics.ratingDistributions.satisfaction, rating)"></i></div><strong>{{ distributionCount(analytics.ratingDistributions.satisfaction, rating) }}</strong></div>
+        }
+      </article>
+      <article class="admin-card feedback-trend-card">
+        <h3 class="admin-card__title">Review activity · last 30 days</h3>
+        <div class="feedback-trend" role="img" aria-label="Daily review counts over the last 30 days">
+          @for (day of analytics.trend; track day.date) { <span [style.height.%]="trendHeight(day.count, analytics.trend)" [title]="day.date + ': ' + day.count + ' reviews'"></span> }
+        </div>
+        <div class="feedback-trend__labels"><span>{{ analytics.trend[0].date | date:'MMM d' }}</span><span>Today</span></div>
+      </article>
+    </section>
     }
 
-    <div class="admin-card">
-      <h3 class="admin-card__title">User Feedback</h3>
-
-      @if (isLoadingFeedback()) { <p class="admin-empty">Loading…</p> }
-
-      @if (!isLoadingFeedback() && (feedback()?.data?.length ?? 0) === 0) {
-      <p class="admin-empty">No feedback submissions yet.</p>
-      }
-
+    <section class="admin-card feedback-records-card">
+      <div class="feedback-records-heading"><div><h3 class="admin-card__title">User review & response feed</h3><p>Review qualitative feedback and send a direct response.</p></div><span class="feedback-total">{{ feedback()?.total ?? 0 }} reviews</span></div>
+      @if (!isLoadingFeedback() && (feedback()?.data?.length ?? 0) === 0) { <p class="admin-empty">No feedback submissions yet.</p> }
       @if (feedback()?.data?.length) {
-      <div class="fb-list">
-        @for (item of feedback()!.data; track item.id) {
-        <div class="fb-item" [class.fb-item--new]="item.status === 'new'">
-          <div class="fb-item__head">
-            <span class="fb-stars">
-              @for (s of [1,2,3,4,5]; track s) {
-              <span class="material-icons" [class.on]="s <= item.rating">star</span>
-              }
-            </span>
-            <span class="fb-rec" [class]="recommendClass(item.recommend)">{{ item.recommend }}</span>
-            <span class="fb-who">{{ item.name || item.email || 'Anonymous' }}</span>
-            <span class="fb-date">{{ item.createdAt | date:'MMM d, y' }}</span>
-            <select class="fb-status" [ngModel]="item.status" (ngModelChange)="setFeedbackStatus(item, $event)">
-              @for (st of feedbackStatuses; track st) { <option [value]="st">{{ st }}</option> }
-            </select>
-          </div>
-          @if (item.suggestions) { <p class="fb-text">{{ item.suggestions }}</p> }
-          @if (item.features.length) {
-          <div class="fb-features">
-            @for (f of item.features; track f) { <span class="fb-tag">{{ f }}</span> }
-            @if (item.page) { <span class="fb-page">from {{ item.page }}</span> }
-          </div>
-          }
-        </div>
-        }
+      <div class="feedback-table-wrap">
+        <table class="feedback-table">
+          <thead><tr><th>Submitted</th><th>User</th><th>Parsing</th><th>Questions</th><th>Workbench</th><th>Feedback & feature requests</th><th>Response</th></tr></thead>
+          <tbody>
+            @for (record of feedback()!.data; track record.id) {
+            <tr>
+              <td class="feedback-date-cell">{{ record.createdAt | date:'MMM d, y' }}</td>
+              <td><strong>{{ record.name || 'Guest' }}</strong><small>{{ record.email || 'No email provided' }}</small></td>
+              <td><span class="feedback-rating-value">{{ record.parsingAccuracyRating || '—' }}<small>/5</small></span></td>
+              <td><span class="feedback-rating-value">{{ record.questionRelevanceRating || '—' }}<small>/5</small></span></td>
+              <td><span class="feedback-rating-value">{{ record.overallSatisfaction || '—' }}<small>/5</small></span></td>
+              <td class="feedback-comments-cell">
+                @if (record.frictionComments || record.suggestions) { <p><b>Friction</b> {{ record.frictionComments || record.suggestions }}</p> }
+                @if (record.targetMissingFeatures) { <p><b>Feature request</b> {{ record.targetMissingFeatures }}</p> }
+                @if (!record.frictionComments && !record.suggestions && !record.targetMissingFeatures) { <span class="feedback-muted">No written comments</span> }
+                @if (record.features.length) { <div class="fb-features">@for (feature of record.features; track feature) { <span class="fb-tag">{{ feature }}</span> }</div> }
+              </td>
+              <td class="feedback-response-cell">
+                @if (record.repliedAt) { <span class="feedback-sent-badge"><span class="material-icons">check_circle</span> Sent Mail</span><small>{{ record.repliedAt | date:'MMM d, h:mm a' }}</small> }
+                @else { <button type="button" class="feedback-reply-button" [disabled]="!record.email" (click)="openFeedbackReply(record)"><span class="material-icons">reply</span> Reply</button> }
+                <select class="fb-status" [ngModel]="record.status" (ngModelChange)="setFeedbackStatus(record, $event)" aria-label="Feedback status">
+                  @for (status of feedbackStatuses; track status) { <option [value]="status">{{ status }}</option> }
+                </select>
+              </td>
+            </tr>
+            }
+          </tbody>
+        </table>
       </div>
       }
-    </div>
+    </section>
     }
-
   </main>
+
+  @if (replyTarget(); as target) {
+  <div class="feedback-reply-backdrop" (click)="closeFeedbackReply()">
+    <section class="feedback-reply-modal" role="dialog" aria-modal="true" aria-labelledby="feedback-reply-title" (click)="$event.stopPropagation()">
+      <button class="feedback-reply-modal__close" type="button" aria-label="Close reply dialog" (click)="closeFeedbackReply()">×</button>
+      <span class="material-icons feedback-reply-modal__icon">mark_email_unread</span>
+      <h2 id="feedback-reply-title">Reply to feedback</h2>
+      <p>Your message will be sent to <strong>{{ target.email }}</strong>.</p>
+      @if (target.frictionComments || target.suggestions) { <blockquote>{{ target.frictionComments || target.suggestions }}</blockquote> }
+      <label for="feedback-reply-message">Personal response</label>
+      <textarea id="feedback-reply-message" rows="6" maxlength="5000" [ngModel]="replyMessage()" (ngModelChange)="replyMessage.set($event)" placeholder="Thank them for the feedback and let them know what happens next…"></textarea>
+      @if (replyError()) { <p class="admin-form-error" role="alert">{{ replyError() }}</p> }
+      <div class="feedback-reply-modal__actions">
+        <button class="admin-btn--secondary" type="button" [disabled]="isSendingReply()" (click)="closeFeedbackReply()">Cancel</button>
+        <button class="admin-btn feedback-reply-send" type="button" [disabled]="!replyMessage().trim() || isSendingReply()" (click)="sendFeedbackReply()">
+          @if (isSendingReply()) { <span class="admin-spinner"></span> Sending… } @else { <span class="material-icons">send</span> Send response }
+        </button>
+      </div>
+    </section>
+  </div>
+  }
 
   <!-- ── User detail slide-over ─────────────────────────────────────────────── -->
   @if (selectedUser()) {

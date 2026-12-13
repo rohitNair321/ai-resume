@@ -123,21 +123,30 @@
   // ── Mobile: fixed off-canvas overlay ───────────────────────
   @media (max-width: 900px) {
     position: fixed;
-    top: var(--topbar-height);
+    top: auto;
+    bottom: 0;
     left: 0;
-    right: auto;
-    width: var(--sidebar-width);
-    height: calc(100dvh - var(--topbar-height));
-    transform: translateX(-110%);
-    transition: transform var(--layout-transition);
-    visibility: visible;
-    pointer-events: auto;
+    right: 0;
+    width: 100%;
+    height: min(78dvh, 640px);
+    max-height: calc(100dvh - var(--topbar-height) - 12px);
+    border: 1px solid var(--border);
+    border-bottom: 0;
+    border-radius: 24px 24px 0 0;
+    box-shadow: 0 -12px 36px rgba(26, 21, 35, 0.14);
+    transform: translateY(105%);
+    transition: transform var(--layout-transition), visibility 0s linear 250ms;
+    visibility: hidden;
+    pointer-events: none;
     overflow-y: auto;
     overflow-x: hidden;
 
     // Revealed when expanded on mobile
     .app-shell[data-mobile="true"][data-collapsed="false"] & {
-      transform: translateX(0);
+      transform: translateY(0);
+      visibility: visible;
+      pointer-events: auto;
+      transition-delay: 0s;
     }
   }
 }

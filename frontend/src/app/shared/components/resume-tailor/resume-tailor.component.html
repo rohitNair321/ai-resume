@@ -17,9 +17,7 @@
     <div class="template-row">
       <span class="template-label">Template:</span>
       @for (t of templates; track t.id) {
-      <button class="template-chip"
-        [class.template-chip--active]="selectedTemplate() === t.id"
-        [title]="t.desc"
+      <button class="template-chip" [class.template-chip--active]="selectedTemplate() === t.id" [title]="t.desc"
         (click)="selectedTemplate.set(t.id)">
         {{ t.label }}
       </button>
@@ -28,41 +26,55 @@
 
     <div class="tailor-actions">
       <span class="tailor-progress">{{ approvedCount() }}/{{ totalBullets() }} approved</span>
+      <button class="tailor-btn tailor-btn--ghost" (click)="tailor()" title="Regenerate tailored bullets">
+        <span class="material-icons">refresh</span>
+        Regenerate
+      </button>
       <button class="tailor-btn tailor-btn--ghost" (click)="approveAll()">
         <span class="material-icons">done_all</span>
         Approve All
       </button>
-      <button class="tailor-btn tailor-btn--ghost"
-        [disabled]="isExportingPdf()"
-        (click)="downloadPdf()">
+      <button class="tailor-btn tailor-btn--ghost" [disabled]="isExportingPdf()" (click)="downloadPdf()">
         @if (isExportingPdf()) {
-          <div class="btn-spinner"></div> Exporting…
+        <div class="btn-spinner"></div> Exporting…
         } @else {
-          <span class="material-icons">picture_as_pdf</span> PDF
+        <span class="material-icons">picture_as_pdf</span> PDF
         }
       </button>
-      <button class="tailor-btn tailor-btn--ghost tailor-btn--naukri"
-        [disabled]="isExportingNaukri()"
-        (click)="downloadNaukriDocx()"
-        title="Single-column DOCX optimised for Naukri / RChilli ATS">
+      <!-- <button class="tailor-btn tailor-btn--ghost tailor-btn--naukri" [disabled]="isExportingNaukri()"
+        (click)="downloadNaukriDocx()" title="Single-column DOCX optimised for Naukri / RChilli ATS">
         @if (isExportingNaukri()) {
-          <div class="btn-spinner"></div> Exporting…
+        <div class="btn-spinner"></div> Exporting…
         } @else {
-          <span class="material-icons">work_outline</span> Naukri DOCX
+        <span class="material-icons">work_outline</span> Naukri DOCX
         }
-      </button>
-      <button class="tailor-btn tailor-btn--primary"
-        [disabled]="isExporting()"
-        (click)="downloadDocx()">
+      </button> -->
+      <button class="tailor-btn tailor-btn--primary" [disabled]="isExporting()" (click)="downloadDocx()">
         @if (isExporting()) {
-          <div class="btn-spinner"></div> Exporting…
+        <div class="btn-spinner"></div> Exporting…
         } @else {
-          <span class="material-icons">download</span> Download DOCX
+        <span class="material-icons">download</span> Download DOCX
         }
       </button>
     </div>
     }
   </div>
+
+  <!-- ── Opt-in Generate CTA (prevents automatic AI calls on load/tab switch) -->
+  @if (!result() && !isLoading() && !error()) {
+  <div class="tailor-loading">
+    <div>
+      <p class="loading-title">Ready to tailor your resume bullets</p>
+      <p class="loading-sub">Results are cached for this session so switching tabs won't re-run the AI.</p>
+    </div>
+    <button type="button" class="tailor-btn tailor-btn--primary"
+      [disabled]="!resumeId || !jobDescription"
+      (click)="tailor()">
+      <span class="material-icons">auto_fix_high</span>
+      Generate Tailored Bullets
+    </button>
+  </div>
+  }
 
   <!-- ── Loading ─────────────────────────────────────────────────────── -->
   @if (isLoading()) {
@@ -102,9 +114,7 @@
         </div>
 
         <!-- Toggle button -->
-        <button class="diff-toggle"
-          [class.diff-toggle--approved]="bullet.approved"
-          (click)="toggleBullet(si, bi)"
+        <button class="diff-toggle" [class.diff-toggle--approved]="bullet.approved" (click)="toggleBullet(si, bi)"
           [title]="bullet.approved ? 'Switch back to original' : 'Use rewritten version'">
           <span class="material-icons">
             {{ bullet.approved ? 'check_circle' : 'swap_horiz' }}

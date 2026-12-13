@@ -9,6 +9,11 @@ namespace ResumeAnalyzer.Api.Modules.Feedback;
 public class SubmitFeedbackDto
 {
     [Range(0, 5)] public int Rating { get; set; }
+    [Range(1, 5)] public int? ParsingAccuracyRating { get; set; }
+    [Range(1, 5)] public int? QuestionRelevanceRating { get; set; }
+    [Range(1, 5)] public int? OverallSatisfaction { get; set; }
+    [MaxLength(2000)] public string? FrictionComments { get; set; }
+    [MaxLength(2000)] public string? TargetMissingFeatures { get; set; }
     public List<string>? Features { get; set; }
     [MaxLength(2000)] public string? Suggestions { get; set; }
     public string? Recommend { get; set; }   // yes | not-sure | no
@@ -33,8 +38,26 @@ public class FeedbackController : ControllerBase
     }
 
     [HttpPost]
+    [HttpPost("submit")]
     public async Task<IActionResult> Submit([FromBody] SubmitFeedbackDto dto)
     {
+        var hasWorkflowRatings = dto.ParsingAccuracyRating.HasValue ||
+                                 dto.QuestionRelevanceRating.HasValue ||
+                                 dto.OverallSatisfaction.HasValue;
+        if (hasWorkflowRatings &&
+            (!dto.ParsingAccuracyRating.HasValue || !dto.QuestionRelevanceRating.HasValue || !dto.OverallSatisfaction.HasValue))
+        {
+            return BadRequest(new { message = "Provide all three workflow ratings." });
+        }
+
+        var parsingRating = dto.ParsingAccuracyRating ?? dto.Rating;
+        var questionRating = dto.QuestionRelevanceRating ?? dto.Rating;
+        var overallRating = dto.OverallSatisfaction ?? dto.Rating;
+        if (parsingRating is < 1 or > 5 || questionRating is < 1 or > 5 || overallRating is < 1 or > 5)
+        {
+            return BadRequest(new { message = "Feedback ratings must be between 1 and 5." });
+        }
+
         var session = await _sessionService.GetSession(Request);
 
         var features = new JsonArray();
@@ -45,11 +68,16 @@ public class FeedbackController : ControllerBase
 
         var fb = new Data.Feedback
         {
-            UserId = session?.UserId,
+            UserId = session?.UserId is { } userId ? Guid.Parse(userId) : null,
+            ParsingAccuracyRating = parsingRating,
+            QuestionRelevanceRating = questionRating,
+            OverallSatisfaction = overallRating,
+            FrictionComments = (dto.FrictionComments ?? dto.Suggestions ?? "").Trim(),
+            TargetMissingFeatures = (dto.TargetMissingFeatures ?? "").Trim(),
             Email = dto.Email,
-            Rating = Math.Clamp(dto.Rating, 0, 5),
+            Rating = overallRating,
             Features = features,
-            Suggestions = (dto.Suggestions ?? "").Trim(),
+            Suggestions = (dto.FrictionComments ?? dto.Suggestions ?? "").Trim(),
             Recommend = recommend,
             Page = dto.Page,
         };

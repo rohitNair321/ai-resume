@@ -188,3 +188,52 @@
   &__title { font-size: 0.88rem; font-weight: 700; color: var(--text-primary, #111); }
   &__detail { font-size: 0.82rem; line-height: 1.45; color: var(--text-secondary, #666); margin-top: 0.15rem; }
 }
+
+/* ── Weak Questions to Revisit (merged from Review Queue) ─────────────────── */
+.weak-card {
+  margin-top: 1.25rem;
+  padding: 1.25rem 1.4rem;
+  border-radius: 16px;
+  border: 1px solid var(--border, #e5e7eb);
+  background: var(--surface, #fff);
+}
+.weak-list { display: flex; flex-direction: column; gap: 0.65rem; margin-top: 0.9rem; }
+.weak-item {
+  border: 1px solid var(--border, #e5e7eb);
+  border-radius: 12px;
+  background: var(--surface-alt, #f9fafb);
+  overflow: hidden;
+  &--mastered { border-color: rgba(22, 163, 74, 0.5); background: rgba(22, 163, 74, 0.06); }
+}
+.weak-item__head {
+  width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 0.75rem;
+  padding: 0.85rem 1rem; border: 0; background: transparent; text-align: left; cursor: pointer;
+  color: var(--text-primary, #111);
+}
+.weak-item__main { flex: 1; min-width: 0; }
+.weak-chip {
+  display: inline-block; margin-bottom: 0.25rem; padding: 0.12rem 0.5rem; border-radius: 999px;
+  font-size: 0.7rem; font-weight: 700; text-transform: capitalize;
+  background: rgba(108, 99, 255, 0.12); color: var(--brand-6, #6c63ff);
+}
+.weak-item__q { margin: 0; font-size: 0.9rem; font-weight: 600; line-height: 1.45; }
+.weak-item__side { display: inline-flex; align-items: center; gap: 0.4rem; flex-shrink: 0; }
+.weak-score { font-size: 0.82rem; font-weight: 800; }
+.weak-item__body {
+  padding: 0.85rem 1rem 1rem; border-top: 1px solid var(--border, #e5e7eb);
+  background: var(--surface, #fff); display: flex; flex-direction: column; gap: 0.65rem;
+}
+.weak-item__prev { margin: 0; font-size: 0.82rem; color: var(--text-secondary, #555); line-height: 1.5; }
+.weak-textarea {
+  width: 100%; box-sizing: border-box; padding: 0.7rem 0.85rem; border-radius: 10px;
+  border: 1px solid var(--border, #ddd); background: var(--surface, #fff);
+  color: var(--text-primary, #111); font-family: inherit; font-size: 0.88rem; resize: vertical;
+}
+.weak-actions { display: flex; justify-content: flex-end; }
+.weak-result {
+  padding: 0.75rem 0.9rem; border-radius: 10px; border: 1px solid var(--border, #ddd);
+  background: var(--surface-alt, #f9fafb); font-size: 0.84rem;
+  p { margin: 0.35rem 0 0; line-height: 1.5; color: var(--text-secondary, #444); }
+  &--pass { border-color: rgba(22, 163, 74, 0.45); background: rgba(22, 163, 74, 0.08); }
+}
+.weak-model { font-size: 0.82rem; color: var(--text-primary, #222); }

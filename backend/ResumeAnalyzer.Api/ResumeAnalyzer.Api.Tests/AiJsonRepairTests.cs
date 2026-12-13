@@ -45,6 +45,15 @@ public class AiJsonRepairTests
     }
 
     [Fact]
+    public void RepairsTrailingCommas_PreservesApostrophesInStrings()
+    {
+        var raw = "{\"summary\": \"Candidate's skills don't include Rust\", \"score\": 78,}";
+        var node = NewService().ParseJson(raw);
+        Assert.Equal("Candidate's skills don't include Rust", node!["summary"]!.GetValue<string>());
+        Assert.Equal(78, node["score"]!.GetValue<int>());
+    }
+
+    [Fact]
     public void ExtractsJsonEmbeddedInProse()
     {
         var raw = "Here is the result you asked for:\n{\"answer\": \"yes\"}\nHope that helps!";

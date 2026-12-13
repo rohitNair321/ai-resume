@@ -1,10 +1,11 @@
-using System.ComponentModel.DataAnnotations;
 using Microsoft.AspNetCore.Mvc;
 using ResumeAnalyzer.Api.Common;
 using ResumeAnalyzer.Api.Config;
+using ResumeAnalyzer.Api.Data;
 using ResumeAnalyzer.Api.Modules.Auth;
 using ResumeAnalyzer.Api.Modules.Billing;
 using ResumeAnalyzer.Api.Modules.ResumeModule;
+using System.ComponentModel.DataAnnotations;
 
 namespace ResumeAnalyzer.Api.Modules.Career;
 
@@ -80,9 +81,7 @@ public class CareerController : ControllerBase
     [HttpPost("pipeline/stream")]
     [RequestSizeLimit(ResumeController.MaxUploadBytes + 64 * 1024)]
     [RequestFormLimits(MultipartBodyLengthLimit = ResumeController.MaxUploadBytes + 64 * 1024)]
-    public async Task StreamPipeline(
-        IFormFile? file,
-        [FromForm(Name = "jobDescription")] string? jobDescription)
+    public async Task StreamPipeline(IFormFile? file, [FromForm(Name = "jobDescription")] string? jobDescription)
     {
         await ResumeController.ValidatePdfUpload(file);
 
@@ -97,21 +96,6 @@ public class CareerController : ControllerBase
 
         await _careerService.FullPipelineStream(file!, jobDescription ?? "", Response,
             session?.UserId, session?.Token);
-    }
-
-    /// <summary>POST /career/pipeline — non-streaming version (backward compat / testing).</summary>
-    [HttpPost("pipeline")]
-    [RequestSizeLimit(ResumeController.MaxUploadBytes + 64 * 1024)]
-    [RequestFormLimits(MultipartBodyLengthLimit = ResumeController.MaxUploadBytes + 64 * 1024)]
-    public async Task<IActionResult> RunPipeline(
-        IFormFile? file,
-        [FromForm(Name = "jobDescription")] string? jobDescription)
-    {
-        if (file == null) throw new BadRequestException("Resume file is required");
-        await ResumeController.ValidatePdfUpload(file);
-        var session = await _sessionService.GetOrCreate(Request, Response)
-            ?? throw new UnauthorizedException("An active session is required");
-        return Ok(await _careerService.FullPipeline(file, jobDescription ?? "", session.UserId, session.Token));
     }
 
     [HttpPost("cover-letter")]
@@ -140,6 +124,7 @@ public class CareerController : ControllerBase
     {
         if (string.IsNullOrWhiteSpace(dto.TargetCompany)) throw new BadRequestException("targetCompany is required");
         var userId = HttpContext.RequiredUser().Id;
+        await _plans.EnsurePremiumFeature(userId, "Company prep pack");
         _aiTier.Premium = await _plans.IsPremium(userId);   // premium users get the cloud model tier
         var data = await _careerService.GeneratePrepPack(userId, dto.ResumeId, dto.SessionId, dto.TargetCompany.Trim(), dto.Role);
         return Ok(new { statusCode = 200, message = "Prep pack generated", data });
@@ -175,8 +160,11 @@ public class CareerController : ControllerBase
     [AuthGuard]
     public async Task<IActionResult> GeneratePersonalizedRoadmap([FromBody] GenerateRoadmapDto dto)
     {
+        var userId = HttpContext.RequiredUser().Id;
+        await _plans.EnsurePremiumFeature(userId, "Personalized roadmap");
+        _aiTier.Premium = await _plans.IsPremium(userId);
         var data = await _careerService.GeneratePersonalizedRoadmap(
-            HttpContext.RequiredUser().Id,
+            userId,
             dto.ResumeId,
             dto.SessionId,
             dto.TargetCompany,

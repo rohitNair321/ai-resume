@@ -8,11 +8,16 @@ public class ErrorHandlingMiddleware
 {
     private readonly RequestDelegate _next;
     private readonly ILogger<ErrorHandlingMiddleware> _logger;
+    private readonly IHostEnvironment _env;
 
-    public ErrorHandlingMiddleware(RequestDelegate next, ILogger<ErrorHandlingMiddleware> logger)
+    public ErrorHandlingMiddleware(
+        RequestDelegate next,
+        ILogger<ErrorHandlingMiddleware> logger,
+        IHostEnvironment env)
     {
         _next = next;
         _logger = logger;
+        _env = env;
     }
 
     public async Task InvokeAsync(HttpContext context)
@@ -58,7 +63,9 @@ public class ErrorHandlingMiddleware
             await context.Response.WriteAsJsonAsync(new
             {
                 statusCode = 500,
-                message = ex.Message,
+                message = _env.IsDevelopment()
+                    ? ex.Message
+                    : "An unexpected error occurred. Please try again.",
                 error = "Internal Server Error",
                 // Correlation id (set by RequestLoggingMiddleware) so a user can quote
                 // it and we can grep the logs for the full stack trace.

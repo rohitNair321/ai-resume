@@ -1,53 +1,96 @@
 .alert-container {
   position: fixed;
-  top: 24px;
-  right: 24px;
+  top: 22px;
+  right: 22px;
+  z-index: 9999;
   min-width: 300px;
-  max-width: 450px;
-  padding: 16px;
-  border-radius: 12px;
+  width: min(420px, calc(100vw - 32px));
+  padding: 13px 14px 16px;
+  border-radius: var(--radius-16, 16px);
+  overflow: hidden;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  z-index: 9999;
-  background: var(--surface);
+  gap: 10px;
+  background: var(--surface, #fff);
   border: 1px solid var(--border);
-  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.1);
-  animation: slideIn 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+  box-shadow: 0 18px 44px rgba(15, 23, 42, 0.16), 0 4px 12px rgba(15, 23, 42, 0.06);
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transform: translateY(-12px) scale(0.95);
+  transition: opacity 200ms ease, transform 240ms cubic-bezier(0.22, 1, 0.36, 1), visibility 200ms;
 
-  /* Dynamic Styling based on Type */
-  &.success { 
-    border-left: 6px solid var(--success);
-    i { color: var(--success); }
+  &--visible {
+    opacity: 1;
+    visibility: visible;
+    pointer-events: auto;
+    transform: translateY(0) scale(1);
   }
-  &.error { 
-    border-left: 6px solid var(--error);
-    i { color: var(--error); }
-    background: #fffcfc; // Light tint for error
+
+  /* SweetAlert-toast matched semantic accents */
+  &.success {
+    --alert-accent: var(--success, #16a34a);
   }
-  &.warning { 
-    border-left: 6px solid var(--warning);
-    i { color: var(--warning); }
+  &.error {
+    --alert-accent: var(--error, #dc2626);
+  }
+  &.warning {
+    --alert-accent: var(--warning, #d97706);
+  }
+  &.info {
+    --alert-accent: var(--primary, #16a34a);
   }
 
   .alert-content {
     display: flex;
     align-items: center;
     gap: 12px;
-    
+    min-width: 0;
+
+    .alert-icon-ring {
+      width: 36px;
+      height: 36px;
+      flex: 0 0 36px;
+      border-radius: 50%;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      background: color-mix(in srgb, var(--alert-accent) 12%, transparent);
+      color: var(--alert-accent);
+      box-shadow: 0 0 0 4px color-mix(in srgb, var(--alert-accent) 6%, transparent);
+
+      i {
+        font-size: 20px;
+        color: inherit;
+      }
+    }
+
     .message {
       color: var(--text-primary);
       font-weight: 500;
-      font-size: 0.95rem;
+      font-size: 0.88rem;
+      line-height: 1.45;
     }
   }
 
   .close-btn {
+    width: 32px;
+    height: 32px;
+    flex: 0 0 32px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 50%;
     background: none;
     border: none;
     color: var(--text-muted);
     cursor: pointer;
-    &:hover { color: var(--text-primary); }
+    transition: color 150ms ease, background-color 150ms ease;
+
+    i { font-size: 18px; }
+    &:hover { color: var(--text-primary); background: var(--surface-alt); }
+    &:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; box-shadow: 0 0 0 4px var(--primary-glow); }
   }
 }
 
@@ -56,17 +99,16 @@
   bottom: 0;
   left: 0;
   height: 3px;
-  background: rgba(0,0,0,0.1);
+  background: var(--alert-accent, var(--primary));
+  opacity: 0.78;
   width: 100%;
   animation: drain 5s linear forwards;
-}
-
-@keyframes slideIn {
-  from { transform: translateX(100%); opacity: 0; }
-  to { transform: translateX(0); opacity: 1; }
 }
 
 @keyframes drain {
   from { width: 100%; }
   to { width: 0%; }
 }
+
+@media (max-width: 600px) { .alert-container { top: 12px; right: 12px; min-width: 0; } }
+@media (prefers-reduced-motion: reduce) { .alert-container { transition: none; } .progress-bar { animation: none; } }

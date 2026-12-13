@@ -1,4 +1,4 @@
-<div class="mi-page">
+<div class="mi-page" [class.mi-page--coding]="(phase() === 'question' && isCodingQuestion()) || phase() === 'scorecard'">
 
   @if (!isAuthenticated()) {
   <app-auth-required
@@ -22,13 +22,78 @@
     </div>
 
     <div class="mi-setup__body">
+      <!-- Practice source: Saved Resume OR Role / Topic (Milestone A.4) -->
+      <section class="mi-setup__section">
+        <div class="mi-source-head">
+          <h2 class="mi-setup__section-title">Practice focus</h2>
+          <div class="mi-source-tabs" role="tablist" aria-label="Choose practice source">
+            <button type="button" role="tab" class="mi-source-tab"
+              [class.mi-source-tab--active]="practiceSource() === 'resume'"
+              (click)="practiceSource.set('resume')">
+              <span class="material-icons" aria-hidden="true">description</span>
+              Saved Resume
+            </button>
+            <button type="button" role="tab" class="mi-source-tab"
+              [class.mi-source-tab--active]="practiceSource() === 'role'"
+              (click)="practiceSource.set('role')">
+              <span class="material-icons" aria-hidden="true">work_outline</span>
+              Role / Topic
+            </button>
+          </div>
+        </div>
+
+        @if (practiceSource() === 'resume') {
+          @if (loadingResumes()) {
+          <p class="mi-source-hint">Loading your saved resumes…</p>
+          } @else if (savedResumes().length > 0) {
+          <div class="mi-resume-picker">
+            <app-select
+              [options]="resumeSelectOptions()"
+              [value]="selectedResumeId()"
+              (valueChange)="selectedResumeId.set($event)"
+              placeholder="Choose a saved resume"
+              leadingIcon="description">
+            </app-select>
+            @if (selectedResume()?.skills?.length) {
+            <div class="mi-resume-skills">
+              @for (s of selectedResume()!.skills.slice(0, 6); track s) {
+              <span class="mi-skill-pill">{{ s }}</span>
+              }
+            </div>
+            }
+          </div>
+          } @else {
+          <div class="mi-source-empty">
+            <span class="material-icons" aria-hidden="true">info_outline</span>
+            <span>No saved resumes yet — switch to <strong>Role / Topic</strong> to practice immediately without uploading a PDF.</span>
+          </div>
+          }
+        } @else {
+        <div class="mi-role-picker">
+          <div class="timer-chips">
+            @for (preset of rolePresets; track preset) {
+            <button type="button" class="timer-chip"
+              [class.timer-chip--active]="targetRole() === preset"
+              (click)="pickRolePreset(preset)">
+              {{ preset }}
+            </button>
+            }
+          </div>
+          <input type="text" class="mi-role-input"
+            [ngModel]="targetRole()"
+            (ngModelChange)="targetRole.set($event)"
+            placeholder="Or type any custom role / topic (e.g. Senior Java Spring Boot, React Performance)…" />
+        </div>
+        }
+      </section>
+
       <!-- Mode -->
       <section class="mi-setup__section">
         <h2 class="mi-setup__section-title">Interview mode</h2>
         <div class="mode-grid">
           @for (m of modes; track m.id) {
           <button class="mode-card" [class.mode-card--active]="selectedMode() === m.id"
-            (click)="selectedMode.set(m.id)">
+            (click)="selectMode(m.id)">
             <span class="material-icons mode-card__icon">{{ m.icon }}</span>
             <span class="mode-card__label">{{ m.label }}</span>
             <span class="mode-card__desc">{{ m.desc }}</span>
@@ -37,17 +102,54 @@
         </div>
       </section>
 
-      <!-- Timer -->
-      <section class="mi-setup__section">
-        <h2 class="mi-setup__section-title">Time per question</h2>
+      <!-- Coding language picker (shown when Coding Arena is selected) -->
+      @if (selectedMode() === 'coding') {
+      <section class="mi-setup__section" @fadeIn>
+        <h2 class="mi-setup__section-title">Preferred coding language</h2>
         <div class="timer-chips">
-          @for (t of timerOptions; track t.seconds) {
-          <button class="timer-chip"
-            [class.timer-chip--active]="selectedTimer() === t.seconds"
-            (click)="selectedTimer.set(t.seconds)">
-            {{ t.label }}
+          @for (lang of codeLanguages; track lang) {
+          <button class="timer-chip mi-lang-chip"
+            [class.timer-chip--active]="codeLanguage() === lang"
+            (click)="codeLanguage.set(lang)">
+            {{ lang }}
           </button>
           }
+        </div>
+      </section>
+      }
+
+      <!-- Interviewer Style & Evaluation Flow (replaces cluttered Time-per-question picker) -->
+      <section class="mi-setup__section">
+        <div class="mi-toggle-grid">
+          <div class="mi-toggle-box">
+            <h2 class="mi-setup__section-title">Interviewer style</h2>
+            <div class="mi-source-tabs">
+              <button type="button" class="mi-source-tab" [class.mi-source-tab--active]="!strictMode()" (click)="strictMode.set(false)">
+                <span class="material-icons">school</span> Coach
+              </button>
+              <button type="button" class="mi-source-tab" [class.mi-source-tab--active]="strictMode()" (click)="strictMode.set(true)">
+                <span class="material-icons">gavel</span> Strict Griller
+              </button>
+            </div>
+            <p class="mi-toggle-hint">
+              {{ strictMode() ? 'Realistic pushback on vague claims + targeted follow-up probes.' : 'Constructive coaching with balanced rubric scoring.' }}
+            </p>
+          </div>
+
+          <div class="mi-toggle-box">
+            <h2 class="mi-setup__section-title">Evaluation flow</h2>
+            <div class="mi-source-tabs">
+              <button type="button" class="mi-source-tab" [class.mi-source-tab--active]="examMode()" (click)="examMode.set(true)">
+                <span class="material-icons">bolt</span> Exam Mode
+              </button>
+              <button type="button" class="mi-source-tab" [class.mi-source-tab--active]="!examMode()" (click)="examMode.set(false)">
+                <span class="material-icons">rate_review</span> Live Coach
+              </button>
+            </div>
+            <p class="mi-toggle-hint">
+              {{ examMode() ? 'Zero wait between questions — answers evaluate in background and show at the end.' : 'See score, covered/missed points, and follow-up probes after each answer.' }}
+            </p>
+          </div>
         </div>
       </section>
 
@@ -73,13 +175,53 @@
       </div>
       }
 
-      <button class="mi-start-btn" [disabled]="isLoading()" (click)="startSession()">
+      <button class="mi-start-btn" [disabled]="!canStartSession()" (click)="startSession()">
         @if (isLoading()) {
-          <div class="mi-spinner"></div> Loading questions…
+          <div class="mi-spinner"></div> {{ selectedMode() === 'coding' ? 'Generating coding problems…' : 'Loading questions…' }}
         } @else {
-          <span class="material-icons">play_circle</span> Start Session
+          <span class="material-icons">play_circle</span> {{ selectedMode() === 'coding' ? 'Start Coding Arena' : 'Start Session' }}
         }
       </button>
+
+      <!-- Recent Mock & Coding Attempts History -->
+      @if (recentAttempts().length > 0) {
+      <section class="mi-history">
+        <div class="mi-history__head">
+          <h2 class="mi-setup__section-title">Recent mock &amp; coding attempts ({{ recentAttempts().length }})</h2>
+          @if (recentAttempts().length > 5) {
+          <button type="button" class="mi-history__toggle" (click)="showAllAttempts.set(!showAllAttempts())">
+            {{ showAllAttempts() ? 'Show less' : 'Show all (' + recentAttempts().length + ')' }}
+          </button>
+          }
+        </div>
+        <div class="mi-history-list">
+          @for (att of visibleAttempts(); track att.id) {
+          <div class="mi-history-row">
+            <div class="mi-history-row__info">
+              <span class="mi-history-mode">{{ att.mode }}</span>
+              <span class="mi-history-score" [class]="scoreClass(att.avgScore)">
+                {{ att.status === 'completed' ? (att.avgScore * 10 | number:'1.0-0') + '%' : 'In progress' }}
+              </span>
+              <span class="mi-history-meta">{{ att.completedCount }} answered · {{ att.createdAt | date:'mediumDate' }}</span>
+            </div>
+            <div class="mi-history-row__actions">
+              <button type="button" class="mi-btn mi-btn--ghost mi-btn--sm" (click)="openAttempt(att)">
+                <span class="material-icons">{{ att.status === 'completed' ? 'analytics' : 'play_arrow' }}</span>
+                {{ att.status === 'completed' ? 'View Scorecard' : 'Resume' }}
+              </button>
+              <button type="button" class="mi-history-delete"
+                [disabled]="deletingAttemptId() === att.id"
+                (click)="deleteAttempt(att, $event)"
+                title="Delete attempt"
+                aria-label="Delete attempt">
+                <span class="material-icons">{{ deletingAttemptId() === att.id ? 'hourglass_empty' : 'delete_outline' }}</span>
+              </button>
+            </div>
+          </div>
+          }
+        </div>
+      </section>
+      }
     </div>
   </div>
   }
@@ -132,7 +274,46 @@
       </div>
       }
 
-      <p class="mi-q-text">{{ currentQuestion()!.question }}</p>
+      @if (currentQuestion()!.title) {
+      <h2 class="mi-q-title">{{ currentQuestion()!.title }}</h2>
+      }
+
+      <p class="mi-q-text">{{ currentQuestionText() }}</p>
+
+      @if (currentQuestion()!.constraints?.length) {
+      <div class="mi-q-constraints">
+        <span class="mi-q-meta-label">Constraints</span>
+        <div class="mi-constraint-chips">
+          @for (c of currentQuestion()!.constraints!; track $index) {
+          <span class="mi-constraint-chip">{{ c }}</span>
+          }
+        </div>
+      </div>
+      }
+
+      @if (currentQuestion()!.testCases?.length) {
+      <div class="mi-q-cases">
+        <span class="mi-q-meta-label">Examples</span>
+        <div class="mi-cases-grid">
+          @for (tc of currentQuestion()!.testCases!; track $index) {
+          <div class="mi-case-card">
+            <div class="mi-case-row"><span class="mi-case-key">Input:</span> <code>{{ tc.input }}</code></div>
+            <div class="mi-case-row"><span class="mi-case-key">Output:</span> <code>{{ tc.expectedOutput }}</code></div>
+            @if (tc.explanation) {
+            <p class="mi-case-exp">{{ tc.explanation }}</p>
+            }
+          </div>
+          }
+        </div>
+      </div>
+      }
+
+      @if (currentQuestion()!.expectedComplexity) {
+      <details class="mi-complexity-hint">
+        <summary><span class="material-icons">speed</span> Target complexity hint</summary>
+        <p>{{ currentQuestion()!.expectedComplexity }}</p>
+      </details>
+      }
 
       @if (currentQuestion()!.followUp) {
       <p class="mi-q-followup">
@@ -148,11 +329,18 @@
         <!-- Coding pane (Phase 14.2): Monaco editor + language selector -->
         <div class="mi-code-bar">
           <span class="mi-code-bar__label"><span class="material-icons">code</span> Code editor</span>
-          <select class="mi-code-lang" [ngModel]="codeLanguage()" (ngModelChange)="codeLanguage.set($event)">
-            @for (lang of codeLanguages; track lang) {
-            <option [value]="lang">{{ lang }}</option>
+          <div class="mi-code-bar__controls">
+            @if (currentQuestion()!.starterCode) {
+            <button type="button" class="mi-code-reset" (click)="resetStarterCode()" title="Reset to starter code">
+              <span class="material-icons">restart_alt</span> Reset starter
+            </button>
             }
-          </select>
+            <select class="mi-code-lang" [ngModel]="codeLanguage()" (ngModelChange)="codeLanguage.set($event)">
+              @for (lang of codeLanguages; track lang) {
+              <option [value]="lang">{{ lang }}</option>
+              }
+            </select>
+          </div>
         </div>
         <div class="mi-code-editor">
           <app-code-editor
@@ -215,6 +403,18 @@
         }
 
         @if (isCodingQuestion()) {
+        <button class="mi-btn mi-btn--run"
+          [disabled]="!answerText().trim() || isRunningCode() || isSubmitting()"
+          (click)="runCode()"
+          [title]="canRunInBrowser() ? 'Execute code & test cases locally in a sandboxed Web Worker' : 'In-browser execution supports JavaScript & TypeScript; click to see details'">
+          @if (isRunningCode()) {
+            <div class="mi-spinner"></div> Running…
+          } @else {
+            <span class="material-icons">play_arrow</span>
+            Run Code
+          }
+        </button>
+
         <button class="mi-btn mi-btn--review"
           [disabled]="!answerText().trim() || isReviewing() || isSubmitting()"
           (click)="reviewCode()">
@@ -228,16 +428,74 @@
         }
 
         <button class="mi-btn mi-btn--primary"
-          [disabled]="!answerText().trim() || isSubmitting()"
+          [disabled]="!answerText().trim() || isSubmitting() || isFinalizing()"
           (click)="submitAnswer()">
-          @if (isSubmitting()) {
-            <div class="mi-spinner"></div> Analysing…
+          @if (isSubmitting() || isFinalizing()) {
+            <div class="mi-spinner"></div> {{ isFinalizing() ? 'Finalizing scorecard…' : 'Analysing…' }}
           } @else {
-            <span class="material-icons">send</span>
-            Submit Answer
+            <span class="material-icons">{{ examMode() && currentIndex() < questions().length - 1 ? 'arrow_forward' : 'send' }}</span>
+            {{ examMode() ? (currentIndex() < questions().length - 1 ? 'Save & Next' : 'Finish & View Scorecard') : 'Submit Answer' }}
           }
         </button>
       </div>
+
+      <!-- Sandboxed Web Worker Run Output (Milestone A.5) -->
+      @if (codeRunResult(); as run) {
+      <div class="mi-run-panel" @fadeUp>
+        <div class="mi-run-head">
+          <span class="mi-run-title">
+            <span class="material-icons">terminal</span>
+            Run Output
+            @if (run.supported && !run.error && run.totalCount > 0) {
+            <span class="mi-run-pill"
+              [class.mi-run-pill--pass]="run.passedCount === run.totalCount"
+              [class.mi-run-pill--fail]="run.passedCount < run.totalCount">
+              {{ run.passedCount }}/{{ run.totalCount }} passed
+            </span>
+            }
+          </span>
+          @if (run.supported) {
+          <span class="mi-run-time">{{ run.runtimeMs }} ms</span>
+          }
+        </div>
+
+        @if (run.error) {
+        <div class="mi-run-error" [class.mi-run-error--info]="!run.supported">
+          <span class="material-icons">{{ run.timedOut ? 'timer_off' : !run.supported ? 'info_outline' : 'error_outline' }}</span>
+          <span>{{ run.error }}</span>
+        </div>
+        }
+
+        @if (run.testResults.length) {
+        <div class="mi-run-cases">
+          @for (tc of run.testResults; track $index; let ti = $index) {
+          <div class="mi-run-case" [class.mi-run-case--pass]="tc.passed" [class.mi-run-case--fail]="!tc.passed">
+            <div class="mi-run-case__head">
+              <span>Case {{ ti + 1 }}</span>
+              <span class="mi-run-badge" [class.mi-run-badge--pass]="tc.passed">
+                {{ tc.passed ? 'PASS' : 'FAIL' }}
+              </span>
+            </div>
+            <div class="mi-run-case__row"><span>Input:</span> <code>{{ tc.input }}</code></div>
+            <div class="mi-run-case__row"><span>Expected:</span> <code>{{ tc.expectedOutput }}</code></div>
+            <div class="mi-run-case__row">
+              <span>Actual:</span>
+              <code>{{ tc.error ? ('Error: ' + tc.error) : tc.actualOutput }}</code>
+            </div>
+          </div>
+          }
+        </div>
+        }
+
+        @if (run.logs.length) {
+        <div class="mi-run-logs">
+          <span class="mi-run-logs__label">Console output</span>
+          <pre><code>@for (line of run.logs; track $index) {{{ line }}
+}</code></pre>
+        </div>
+        }
+      </div>
+      }
 
       <!-- Code review result (Phase 14.2) -->
       @if (codeReview(); as cr) {
@@ -300,6 +558,68 @@
       </div>
     </div>
 
+    <!-- Covered vs. Missed Key Points (Milestone A.6) -->
+    @if (lastFeedback()!.coveredKeyPoints.length || lastFeedback()!.missedKeyPoints.length) {
+    <div class="mi-rubric-grid">
+      @if (lastFeedback()!.coveredKeyPoints.length) {
+      <div class="mi-rubric-box mi-rubric-box--ok">
+        <h4><span class="material-icons">check_circle</span> Covered</h4>
+        <div class="mi-rubric-chips">
+          @for (pt of lastFeedback()!.coveredKeyPoints; track $index) {
+          <span class="mi-rubric-chip mi-rubric-chip--ok">{{ pt }}</span>
+          }
+        </div>
+      </div>
+      }
+      @if (lastFeedback()!.missedKeyPoints.length) {
+      <div class="mi-rubric-box mi-rubric-box--miss">
+        <h4><span class="material-icons">cancel</span> Missed</h4>
+        <div class="mi-rubric-chips">
+          @for (pt of lastFeedback()!.missedKeyPoints; track $index) {
+          <span class="mi-rubric-chip mi-rubric-chip--miss">{{ pt }}</span>
+          }
+        </div>
+      </div>
+      }
+    </div>
+    }
+
+    <!-- Strict Interviewer Follow-Up Probe (Milestone A.6) -->
+    @if (lastFeedback()!.followUpQuestion) {
+    <div class="mi-followup-drill" @fadeUp>
+      <div class="mi-followup-drill__head">
+        <span class="material-icons">gavel</span>
+        <div>
+          <strong>Follow-Up Pushback</strong>
+          <p>{{ lastFeedback()!.followUpQuestion }}</p>
+        </div>
+      </div>
+      @if (!followUpResult()) {
+      <textarea class="mi-textarea" rows="3"
+        [ngModel]="followUpDraft()"
+        (ngModelChange)="followUpDraft.set($event)"
+        placeholder="Address the interviewer's follow-up probe specifically…"></textarea>
+      <div class="mi-followup-drill__actions">
+        <button type="button" class="mi-btn mi-btn--primary mi-btn--sm"
+          [disabled]="!followUpDraft().trim() || isSubmittingFollowUp()"
+          (click)="submitFollowUpAnswer()">
+          {{ isSubmittingFollowUp() ? 'Evaluating follow-up…' : 'Answer Follow-Up' }}
+        </button>
+      </div>
+      } @else {
+      <div class="mi-followup-eval">
+        <span class="mi-followup-eval__score" [class]="scoreClass(followUpResult()!.score)">
+          Follow-up score: {{ followUpResult()!.score }}/10
+        </span>
+        <p>{{ followUpResult()!.feedback }}</p>
+        @if (followUpResult()!.improvedAnswer) {
+        <p class="mi-followup-eval__model"><em>Ideal response:</em> {{ followUpResult()!.improvedAnswer }}</p>
+        }
+      </div>
+      }
+    </div>
+    }
+
     <!-- Feedback text -->
     <div class="mi-fb-card mi-fb-card--feedback">
       <h3 class="mi-fb-card__title">
@@ -360,55 +680,129 @@
   </div>
   }
 
-  <!-- ════════════════════════════════════════════════════════ SCORE CARD -->
+  <!-- ══════════════════════════════════════════ TWO-COLUMN SPLIT SCORECARD -->
   @if (phase() === 'scorecard') {
-  <div class="mi-scorecard" @fadeUp>
-    <div class="mi-sc-header">
-      <span class="mi-badge"><span class="material-icons">emoji_events</span> Session Complete</span>
-      <h1 class="mi-sc-title">Your Score Card</h1>
-    </div>
-
-    <!-- Avg score ring -->
-    <div class="mi-sc-ring-wrap">
-      <svg viewBox="0 0 80 80" class="mi-sc-ring">
-        <circle cx="40" cy="40" r="36" class="mi-sc-ring__bg" />
-        <circle cx="40" cy="40" r="36" class="mi-sc-ring__fill"
-          [class]="'mi-sc-ring__fill--' + scoreColor()"
-          [style.stroke-dasharray]="scoreDash() + ' ' + circumference"
-          transform="rotate(-90 40 40)" />
-      </svg>
-      <div class="mi-sc-avg" [class]="'mi-sc-avg--' + scoreColor()">{{ avgScore() }}</div>
-      <p class="mi-sc-avg-label">avg / 10</p>
-    </div>
-
-    <p class="mi-sc-summary">
-      {{ answers().length }} of {{ questions().length }} questions answered
-      @if (avgScore() >= 7.5) { · Outstanding performance }
-      @else if (avgScore() >= 5) { · Solid foundation — keep practising }
-      @else { · Keep practising — review the model answers below }
-    </p>
-
-    <!-- Per-question breakdown -->
-    <div class="mi-sc-breakdown">
-      @for (rec of answers(); track rec.questionIndex) {
-      <div class="mi-sc-row">
-        <span class="mi-sc-row__num">{{ rec.questionIndex + 1 }}</span>
-        <div class="mi-sc-row__body">
-          <p class="mi-sc-row__q">{{ rec.question }}</p>
-          <p class="mi-sc-row__feedback">{{ rec.feedback }}</p>
-        </div>
-        <span class="mi-sc-row__score" [class]="scoreClass(rec.score)">{{ rec.score }}/10</span>
+  <div class="mi-scorecard mi-scorecard--split" @fadeUp>
+    <div class="mi-split-head">
+      <div>
+        <span class="mi-badge"><span class="material-icons">emoji_events</span> Session Complete</span>
+        <h1 class="mi-sc-title">Your Interview Scorecard</h1>
       </div>
-      }
+      <div class="mi-sc-actions">
+        <button class="mi-btn mi-btn--ghost" (click)="restartSetup()">
+          <span class="material-icons">replay</span> Practice Again
+        </button>
+        <button class="mi-btn mi-btn--primary" (click)="goHome()">
+          <span class="material-icons">home</span> Home
+        </button>
+      </div>
     </div>
 
-    <div class="mi-sc-actions">
-      <button class="mi-btn mi-btn--ghost" (click)="restartSetup()">
-        <span class="material-icons">replay</span> Practice Again
-      </button>
-      <button class="mi-btn mi-btn--primary" (click)="goHome()">
-        <span class="material-icons">home</span> Back to Home
-      </button>
+    <div class="mi-split-grid">
+      <!-- LEFT STICKY SUMMARY + QUESTION LIST -->
+      <aside class="mi-split-left">
+        <div class="mi-sc-ring-card">
+          <div class="mi-sc-ring-wrap">
+            <svg viewBox="0 0 80 80" class="mi-sc-ring">
+              <circle cx="40" cy="40" r="36" class="mi-sc-ring__bg" />
+              <circle cx="40" cy="40" r="36" class="mi-sc-ring__fill"
+                [class]="'mi-sc-ring__fill--' + scoreColor()"
+                [style.stroke-dasharray]="scoreDash() + ' ' + circumference"
+                transform="rotate(-90 40 40)" />
+            </svg>
+            <div class="mi-sc-avg" [class]="'mi-sc-avg--' + scoreColor()">{{ overallPercentage() }}%</div>
+            <p class="mi-sc-avg-label">{{ avgScore() }} / 10 overall</p>
+          </div>
+          <div class="mi-sc-pills">
+            <span>{{ answeredCount() }}/{{ questions().length }} answered</span>
+            @if (skippedCount() > 0) {
+            <span class="mi-sc-pill--warn">{{ skippedCount() }} skipped (scored 0)</span>
+            }
+          </div>
+        </div>
+
+        <div class="mi-sc-nav">
+          @for (rec of scorecardItems(); track rec.questionIndex; let idx = $index) {
+          <button type="button" class="mi-sc-nav-btn"
+            [class.mi-sc-nav-btn--active]="selectedScorecardIndex() === idx"
+            (click)="selectedScorecardIndex.set(idx)">
+            <span class="mi-sc-nav-num">Q{{ idx + 1 }}</span>
+            <span class="mi-sc-nav-q">{{ rec.question }}</span>
+            <span class="mi-sc-nav-score" [class]="scoreClass(rec.score)">
+              {{ rec.skipped ? 'Skip' : (rec.score + '/10') }}
+            </span>
+          </button>
+          }
+        </div>
+      </aside>
+
+      <!-- RIGHT DETAIL PANE -->
+      <section class="mi-split-right">
+        @if (selectedScorecardItem(); as item) {
+        <div class="mi-sc-detail">
+          <div class="mi-sc-detail__head">
+            <span class="mi-q-num">Question {{ item.questionIndex + 1 }}</span>
+            <span class="mi-sc-row__score" [class]="scoreClass(item.score)">
+              {{ item.skipped ? 'Skipped · 0/10' : (item.score + '/10') }}
+            </span>
+          </div>
+          <h2 class="mi-sc-detail__q">{{ item.question }}</h2>
+
+          @if (item.answer) {
+          <div class="mi-fb-card">
+            <h3 class="mi-fb-card__title"><span class="material-icons">person</span> Your answer</h3>
+            <p class="mi-fb-card__body">{{ item.answer }}</p>
+          </div>
+          }
+
+          @if (item.coveredKeyPoints.length || item.missedKeyPoints.length) {
+          <div class="mi-rubric-grid">
+            @if (item.coveredKeyPoints.length) {
+            <div class="mi-rubric-box mi-rubric-box--ok">
+              <h4><span class="material-icons">check_circle</span> Covered</h4>
+              <div class="mi-rubric-chips">
+                @for (pt of item.coveredKeyPoints; track $index) {
+                <span class="mi-rubric-chip mi-rubric-chip--ok">{{ pt }}</span>
+                }
+              </div>
+            </div>
+            }
+            @if (item.missedKeyPoints.length) {
+            <div class="mi-rubric-box mi-rubric-box--miss">
+              <h4><span class="material-icons">cancel</span> Missed</h4>
+              <div class="mi-rubric-chips">
+                @for (pt of item.missedKeyPoints; track $index) {
+                <span class="mi-rubric-chip mi-rubric-chip--miss">{{ pt }}</span>
+                }
+              </div>
+            </div>
+            }
+          </div>
+          }
+
+          <div class="mi-fb-card">
+            <h3 class="mi-fb-card__title"><span class="material-icons">chat_bubble_outline</span> Feedback</h3>
+            <p class="mi-fb-card__body">{{ item.feedback }}</p>
+          </div>
+
+          @if (item.improvements.length) {
+          <div class="mi-fb-card mi-fb-card--improve">
+            <h3 class="mi-fb-card__title"><span class="material-icons">lightbulb</span> Improvements</h3>
+            <ul class="mi-fb-list">
+              @for (imp of item.improvements; track $index) { <li>{{ imp }}</li> }
+            </ul>
+          </div>
+          }
+
+          @if (item.improvedAnswer) {
+          <div class="mi-fb-card mi-fb-card--model">
+            <h3 class="mi-fb-card__title"><span class="material-icons">auto_awesome</span> Model answer</h3>
+            <p class="mi-fb-card__body mi-fb-card__body--model">{{ item.improvedAnswer }}</p>
+          </div>
+          }
+        </div>
+        }
+      </section>
     </div>
   </div>
   }

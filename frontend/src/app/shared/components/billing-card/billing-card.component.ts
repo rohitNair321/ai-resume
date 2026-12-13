@@ -18,7 +18,7 @@ import { BillingService, PlanUsageMetric } from '../../../core/services/billing.
           </p>
         </div>
         @if (plan() === 'free') {
-          <button class="bc__upgrade" (click)="goPricing()">Upgrade</button>
+          <button class="bc__upgrade" (click)="goPricing()">Upgrade to Pro</button>
         } @else {
           <button class="bc__manage" (click)="goPricing()">Manage</button>
         }
@@ -44,15 +44,16 @@ import { BillingService, PlanUsageMetric } from '../../../core/services/billing.
     </div>
   `,
   styles: [`
-    .bc { border: 1px solid var(--border, #e5e7eb); border-radius: var(--radius-13, 13px);
+    .bc { border: 1px solid var(--border, #e5e7eb); border-radius: var(--radius-16, 16px);
       padding: 1.25rem; background: var(--surface, #fff); }
     .bc__head { display: flex; justify-content: space-between; align-items: flex-start; gap: 1rem; }
     .bc__head h3 { margin: 0 0 .2rem; font-size: 1.05rem; color: var(--text-primary, #111); }
     .bc__sub { margin: 0; color: var(--text-secondary, #6b7280); font-size: .88rem; }
     .bc__plan { text-transform: capitalize; }
-    .bc__plan--pro, .bc__plan--premium { color: var(--brand-6, #16a34a); }
-    .bc__upgrade { border: none; background: var(--brand-6, #16a34a); color: #fff; font-weight: 600;
-      padding: .5rem .9rem; border-radius: 10px; cursor: pointer; }
+    .bc__plan--pro, .bc__plan--premium { color: var(--primary); }
+    .bc__upgrade { border: none; background: var(--primary); color: #fff; font-weight: 600;
+      padding: .6rem 1.05rem; border-radius: var(--radius-pill, 9999px); cursor: pointer; }
+    .bc__meters, .bc__reset { display: none; }
     .bc__manage { border: 1px solid var(--border, #e5e7eb); background: transparent;
       color: var(--text-secondary, #4b5563); padding: .5rem .9rem; border-radius: 10px; cursor: pointer; }
     .bc__meters { display: grid; gap: .85rem; margin-top: 1.1rem; }

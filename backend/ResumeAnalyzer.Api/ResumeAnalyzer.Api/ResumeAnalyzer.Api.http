@@ -4,3 +4,26 @@ GET {{ResumeAnalyzer.Api_HostAddress}}/weatherforecast/
 Accept: application/json
 
 ###
+
+@adminBaseUrl = http://localhost:3000/api/admin
+@sessionToken = replace-with-admin-session-token
+@feedbackId = 00000000-0000-4000-8000-000000000000
+
+### Feedback rating analytics (ADMIN or SUPER_ADMIN session required)
+GET {{adminBaseUrl}}/feedback/analytics
+Cookie: session_token={{sessionToken}}
+Accept: application/json
+
+### All feedback records, newest first
+GET {{adminBaseUrl}}/feedback/records
+Cookie: session_token={{sessionToken}}
+Accept: application/json
+
+### Reply to feedback
+POST {{adminBaseUrl}}/feedback/{{feedbackId}}/reply
+Cookie: session_token={{sessionToken}}
+Content-Type: application/json
+
+{
+  "message": "Thank you for taking the time to share your feedback."
+}

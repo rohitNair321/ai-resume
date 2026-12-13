@@ -1,53 +1,35 @@
 import { CommonModule } from '@angular/common';
-import { Component, ElementRef, Injector, OnDestroy, OnInit, ViewChild, computed, effect, inject, signal } from '@angular/core';
+import { Component, ElementRef, Injector, OnDestroy, OnInit, ViewChild, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
+import { RouterModule } from '@angular/router';
+import { Subscription } from 'rxjs';
+import { trigger, transition, style, animate } from '@angular/animations';
 import {
+  GapAnalysisData,
   InterviewQuestion,
   JobMatchData,
+  PipelineStreamEvent,
   PrepRoadmapData,
-  GapAnalysisData,
+  ResumeData,
 } from 'src/app/core/services/chat-api.service';
 import { CommonApp } from 'src/app/core/services/common';
-import { Subscription } from 'rxjs';
-import { InterviewSectionComponent } from 'src/app/shared/components/interview-section/interview-section.component';
-import { AuthGateComponent } from 'src/app/shared/components/auth-gate/auth-gate.component';
-import { AtsBreakdownComponent } from 'src/app/shared/components/ats-breakdown/ats-breakdown.component';
-import { CoverLetterComponent } from 'src/app/shared/components/cover-letter/cover-letter.component';
-import { ResumeTailorComponent } from 'src/app/shared/components/resume-tailor/resume-tailor.component';
-import { PrepRoadmapComponent } from 'src/app/shared/components/prep-roadmap/prep-roadmap.component';
-import { GapAnalysisComponent } from 'src/app/shared/components/gap-analysis/gap-analysis.component';
-import { GapPracticeComponent } from 'src/app/shared/components/gap-practice/gap-practice.component';
-import { RouterModule } from '@angular/router';
-import { trigger, transition, style, animate } from '@angular/animations';
-import { FeedbackModalComponent } from 'src/app/shared/components/feedback-modal/feedback-modal.component';
-import { OnboardingChecklistComponent } from 'src/app/shared/components/onboarding-checklist/onboarding-checklist.component';
-import { SidebarService, SubNavKey } from 'src/app/core/services/sidebar.service';
+import { AnalysisStateService } from 'src/app/core/services/analysis-state.service';
+import { ChatSession } from 'src/app/core/services/chat.service';
+import { ConfirmModalComponent } from 'src/app/shared/components/confirm-modal/confirm-modal.component';
 
 interface AnalysisStep {
-  key: 'resume' | 'jobMatch' | 'questions' | 'done';
+  key: 'resume' | 'jobMatch' | 'questions' | 'gap' | 'done';
   label: string;
+  activeDetail: string;
   icon: string;
   status: 'pending' | 'active' | 'done' | 'failed';
 }
 
-interface ChatMessage {
+interface PipelineLogEntry {
   id: string;
-  role: 'user' | 'ai';
-  text: string;
-  loading?: boolean;
-}
-
-interface ResumeData {
-  id?: string;
-  name?: string;
-  email?: string;
-  phone?: string;
-  location?: string;
-  summary?: string;
-  skills?: string[];
-  skillCount?: number;
-  experience?: string;
-  seniorityLevel?: string;
+  time: string;
+  message: string;
+  tone: 'info' | 'error';
 }
 
 @Component({
@@ -57,24 +39,15 @@ interface ResumeData {
     CommonModule,
     FormsModule,
     RouterModule,
-    InterviewSectionComponent,
-    AuthGateComponent,
-    AtsBreakdownComponent,
-    CoverLetterComponent,
-    ResumeTailorComponent,
-    PrepRoadmapComponent,
-    GapAnalysisComponent,
-    GapPracticeComponent,
-    FeedbackModalComponent,
-    OnboardingChecklistComponent,
+    ConfirmModalComponent
   ],
   templateUrl: './home.component.html',
   styleUrls: ['./home.component.scss'],
   animations: [
     trigger('fadeUp', [
       transition(':enter', [
-        style({ opacity: 0, transform: 'translateY(16px)' }),
-        animate('320ms cubic-bezier(0.16, 1, 0.3, 1)', style({ opacity: 1, transform: 'none' })),
+        style({ opacity: 0, transform: 'translateY(14px)' }),
+        animate('280ms cubic-bezier(0.16, 1, 0.3, 1)', style({ opacity: 1, transform: 'none' })),
       ]),
     ]),
     trigger('fadeIn', [
@@ -86,219 +59,142 @@ interface ResumeData {
   ],
 })
 export class HomeComponent extends CommonApp implements OnInit, OnDestroy {
-  @ViewChild('composerTextarea') composerTextareaRef: ElementRef<HTMLTextAreaElement> | undefined;
+  @ViewChild('fileInput') resumeInputRef: ElementRef<HTMLInputElement> | undefined;
+
+  private readonly analysisState = inject(AnalysisStateService);
 
   readonly selectedFile = signal<File | null>(null);
   readonly inputText = signal<string>('');
   readonly isLoading = signal<boolean>(false);
   readonly errorMessage = signal<string | null>(null);
   readonly isDragOver = signal<boolean>(false);
-  readonly currentChatSessionId = signal<string | null>(null);  // Store created chat session ID
+  readonly showSamplePreview = signal<boolean>(false);
 
+  // Live pipeline state
+  readonly currentChatSessionId = signal<string | null>(null);
   readonly resumeData = signal<ResumeData | null>(null);
   readonly questions = signal<InterviewQuestion[]>([]);
+  readonly questionSetId = signal<string | null>(null);
   readonly jobMatch = signal<JobMatchData | null>(null);
+  readonly gapAnalysis = signal<GapAnalysisData | null>(null);
   readonly roadmapData = signal<PrepRoadmapData | null>(null);
-  readonly gapAnalysis = signal<GapAnalysisData | null>(null);   // Phase 8
-  readonly isGapLoading = signal<boolean>(false);                // Phase 8
-  readonly hasResult = computed(() => !!this.resumeData() && !this.isLoading());
-  readonly resumePreviewVisible = signal<boolean>(false);
-
-  readonly isHighMatch = computed(() => (this.jobMatch()?.matchScore ?? 0) >= 70);
-  readonly isGuest = computed(() => this.appService.role() !== 'USER');
-  readonly showAuthGate = signal(false);
   readonly lastJobDescription = signal('');
+  readonly activeFileName = signal('');
+  readonly pipelineLogs = signal<PipelineLogEntry[]>([]);
+  readonly elapsedSeconds = signal(0);
 
-  // ── Chat with AI ─────────────────────────────────────────────────────────────
-  readonly chatMessages = signal<ChatMessage[]>([]);
-  readonly isChatting = signal(false);
+  private _elapsedTimer: ReturnType<typeof setInterval> | null = null;
+  private _resetSub: Subscription | null = null;
+  private _demoTimer: ReturnType<typeof setInterval> | null = null;
 
-  readonly canSendChat = computed(() =>
-    !!this.inputText().trim() && !this.isChatting() && !this.isLoading()
+  readonly isAuthenticated = computed(() => this.authService.role() === 'USER');
+  readonly recentSessions = computed<ChatSession[]>(() =>
+    this.aiChatService.chatService.chatSessions()
+      .filter(s => s.matchScore != null || !!s.resumeId)
+      .slice(0, 4)
   );
 
-  readonly suggestionChips = computed<string[]>(() => {
-    if (!this.hasResult()) return [];
-    const chips: string[] = [
-      'What do you think about my resume?',
-      'Which skills should I focus on?',
-      'How do I prepare for this interview?',
-    ];
-    // Roadmap chip — only when not already done (opt-in per NAV-5)
-    if (!this.isGuest() && !this.prepQuestDone()) chips.push('Build my prep roadmap');
-    return chips;
+  readonly targetRole = computed(() => {
+    const firstLine = this.lastJobDescription().split(/\r?\n/).map(line => line.trim()).find(Boolean);
+    return firstLine ? (firstLine.length > 58 ? `${firstLine.slice(0, 55)}…` : firstLine) : 'Target role';
   });
 
-  /** Injected SidebarService drives which content panel renders */
-  readonly sidebarService = inject(SidebarService);
-  /** Convenience alias — template uses activePanel() instead of sidebarService.activeSubNav() */
-  readonly activePanel = computed(() => this.sidebarService.activeSubNav());
+  readonly analysisSteps = signal<AnalysisStep[]>(this._freshSteps());
 
-  // ── Prep Roadmap questionnaire ────────────────────────────────────────────────
-  readonly prepQuestActive  = signal<boolean>(false);
-  readonly prepQuestStep    = signal<1 | 2 | 3>(1);
-  readonly prepTargetCompany = signal<string>('');
-  readonly prepDsaLevel     = signal<1 | 2 | 3 | 4 | 5>(3);
-  readonly prepSdLevel      = signal<1 | 2 | 3 | 4 | 5>(3);
-  readonly prepQuestDone    = signal<boolean>(false);
+  readonly activeStage = computed(() =>
+    this.analysisSteps().find(s => s.status === 'active')
+    ?? this.analysisSteps().find(s => s.status === 'failed')
+    ?? this.analysisSteps()[this.analysisSteps().length - 1]
+  );
 
-  // ── Feedback modal ────────────────────────────────────────────────────────────
-  readonly showFeedback = signal<boolean>(false);
-  private _feedbackTimer: ReturnType<typeof setTimeout> | null = null;
-  private _resetSub: Subscription | null = null;
+  readonly pipelineProgressPct = computed(() => {
+    const steps = this.analysisSteps();
+    const doneCount = steps.filter(s => s.status === 'done').length;
+    const hasActive = steps.some(s => s.status === 'active');
+    const raw = Math.round(((doneCount + (hasActive ? 0.5 : 0)) / steps.length) * 100);
+    return Math.min(100, Math.max(8, raw));
+  });
 
-  // Whether roadmap is currently generating (after questionnaire submit)
-  readonly isGeneratingRoadmap = signal<boolean>(false);
-
-  readonly analysisSteps = signal<AnalysisStep[]>([
-    { key: 'resume',    label: 'Reading your resume',         icon: 'upload_file', status: 'pending' },
-    { key: 'questions', label: 'Crafting your prep questions', icon: 'psychology',  status: 'pending' },
-    { key: 'done',      label: 'Your analysis is ready!',     icon: 'celebration', status: 'pending' },
-  ]);
+  readonly formattedElapsed = computed(() => {
+    const s = this.elapsedSeconds();
+    const m = Math.floor(s / 60);
+    const sec = s % 60;
+    return `${m}:${sec.toString().padStart(2, '0')}`;
+  });
 
   readonly canSubmit = computed(
     () => !!this.selectedFile() && !!this.inputText().trim() && !this.isLoading()
   );
 
+  // confirm modal
+  readonly confirmDeleteSession = signal<{id: string, title: string} | null>(null);
+  readonly confirmDeleteMessage = computed(() =>{
+    const target = this.confirmDeleteSession();
+    return target ? target.title+" and all it's history will be permanently deleted." : "";
+  })
+
+  // On-demand sample preview state
+  readonly demoSamples = [
+    {
+      role: 'Junior Backend Developer', stack: '.NET / PostgreSQL',
+      name: 'Alex Morgan', experience: '2 years experience', education: 'B.S. Computer Science', skillCount: 12,
+      skills: ['C#', '.NET 8', 'PostgreSQL', 'REST APIs', 'Docker'],
+      requirements: ['Build and maintain REST APIs with ASP.NET Core', 'Design reliable PostgreSQL data models', 'Collaborate on testing and cloud deployment'],
+    },
+    {
+      role: 'Senior Frontend Engineer', stack: 'Angular / TypeScript',
+      name: 'Taylor Jordan', experience: '8 years experience', education: 'B.S. Software Engineering', skillCount: 18,
+      skills: ['Angular', 'TypeScript', 'RxJS', 'Design Systems', 'Accessibility'],
+      requirements: ['Lead architecture for large Angular applications', 'Build accessible component systems', 'Improve frontend performance and mentor engineers'],
+    },
+  ];
+  readonly selectedDemoIndex = signal(0);
+  readonly demoRunning = signal(false);
+  readonly demoComplete = signal(false);
+  readonly demoStep = signal(0);
+  readonly demoAnswers = signal<Record<number, number>>({});
+  readonly demoSteps = [
+    'Parsing Resume...',
+    'Calculating Role Fit...',
+    'Crafting Assessment...',
+    'Finalizing Report',
+  ];
+  readonly demoQuestions = [
+    {
+      prompt: 'Your resume describes building REST APIs with ASP.NET Core. How would you keep a high-traffic endpoint responsive when database calls slow down?',
+      evidence: 'Built and maintained REST APIs using ASP.NET Core for customer-facing workflows.',
+      options: ['Increase every server timeout so requests wait longer', 'Add bounded async I/O, measure query latency, and apply caching where data freshness allows', 'Move all data into application memory permanently', 'Retry every database call without a limit'],
+      correct: 1,
+    },
+    {
+      prompt: 'You modelled application data in PostgreSQL. What would you check first when a query becomes slow as the dataset grows?',
+      evidence: 'Designed PostgreSQL schemas and optimized queries for growing application datasets.',
+      options: ['Add an index to every column', 'Replace relational data with JSON for all queries', 'Inspect the query plan and real workload, then validate indexes against selectivity', 'Scale the database before measuring anything'],
+      correct: 2,
+    },
+  ];
+
   constructor(public override injector: Injector) {
     super(injector);
-
-    // When a different session is selected from the sidebar, load its analysis
-    effect(() => {
-      const selectedId = this.aiChatService.chatService.selectedSessionId();
-      const currentId  = this.currentChatSessionId();
-      if (selectedId && selectedId !== currentId && !this.isLoading()) {
-        this._loadSessionFromSidebar(selectedId);
-      }
-    });
   }
 
   ngOnInit(): void {
-    // Listen for "New Analysis" clicks from the sidebar — reset state regardless of URL
     this._resetSub = this.aiChatService.chatService.resetRequested$.subscribe(() => {
       this._resetState();
       this.aiChatService.chatService.deselectSession();
     });
-
-    // Restore roadmap sidebar menu item if one was created in a previous session
-    const savedRoadmap = this._getSavedRoadmapMeta();
-    if (savedRoadmap) {
-      this._addRoadmapSidebarItem(savedRoadmap.id, savedRoadmap.domain);
-    }
   }
 
   ngOnDestroy(): void {
-    if (this._feedbackTimer) clearTimeout(this._feedbackTimer);
+    this._stopElapsedTimer();
+    if (this._demoTimer) clearInterval(this._demoTimer);
     if (this._resetSub) this._resetSub.unsubscribe();
   }
 
-  // ── Prep questionnaire methods ────────────────────────────────────────────────
-
-  startPrepQuestionnaire(): void {
-    this.prepQuestActive.set(true);
-    this.prepQuestStep.set(1);
-  }
-
-  prepQuestNext(): void {
-    const s = this.prepQuestStep();
-    if (s < 3) {
-      this.prepQuestStep.set((s + 1) as 1 | 2 | 3);
-      return;
-    }
-
-    // Step 3 complete — collapse questionnaire and start generating
-    this.prepQuestDone.set(true);
-    this.prepQuestActive.set(false);
-    this.isGeneratingRoadmap.set(true);
-
-    // Add user summary bubble
-    const company  = this.prepTargetCompany().trim() || 'a top tech company';
-    const userText = `Build my prep roadmap — targeting ${company} · DSA ${this.dsaLevelLabel(this.prepDsaLevel())} · System Design ${this.dsaLevelLabel(this.prepSdLevel())}`;
-    this.chatMessages.update(m => [...m, {
-      id: Date.now().toString(), role: 'user', text: userText,
-    }]);
-
-    // Add loading AI bubble
-    const aiId = (Date.now() + 1).toString();
-    this.chatMessages.update(m => [...m, {
-      id: aiId, role: 'ai', text: '', loading: true,
-    }]);
-
-    this.aiChatService.generatePersonalizedRoadmap({
-      resumeId:      this.resumeData()?.id,
-      sessionId:     this.currentChatSessionId() ?? undefined,
-      targetCompany: this.prepTargetCompany().trim() || undefined,
-      dsaLevel:      this.prepDsaLevel(),
-      sdLevel:       this.prepSdLevel(),
-    }).subscribe({
-      next: (roadmap) => {
-        this.roadmapData.set(roadmap);
-        this.isGeneratingRoadmap.set(false);
-
-        // Replace loading bubble with success message
-        const reply = `Your personalised 4-week roadmap is ready! 🗺️\n\nI've built it around your skill gaps`
-          + (this.prepTargetCompany().trim() ? ` and your goal to join **${this.prepTargetCompany().trim()}**` : '')
-          + `. Check the **Prep Roadmap** tab to see your week-by-week plan, or use the new **Prep Roadmap** link in the sidebar anytime.`;
-        this.chatMessages.update(msgs =>
-          msgs.map(m => m.id === aiId ? { ...m, text: reply, loading: false } : m)
-        );
-
-        // Persist messages so the chat history saves this exchange
-        this._persistMessages();
-
-        // Add/update sidebar item for quick access
-        this._saveRoadmapMeta(roadmap.id, roadmap.domain);
-        this._addRoadmapSidebarItem(roadmap.id, roadmap.domain);
-
-        // Switch to roadmap panel via sidebar service
-        this.sidebarService.setSubNav('roadmap');
-      },
-      error: () => {
-        this.isGeneratingRoadmap.set(false);
-        this.chatMessages.update(msgs =>
-          msgs.map(m => m.id === aiId
-            ? { ...m, text: 'Sorry, I had trouble generating your roadmap. Please try again.', loading: false }
-            : m
-          )
-        );
-      },
-    });
-  }
-
-  setPrepDsaLevel(level: number): void {
-    this.prepDsaLevel.set(level as 1 | 2 | 3 | 4 | 5);
-  }
-
-  setPrepSdLevel(level: number): void {
-    this.prepSdLevel.set(level as 1 | 2 | 3 | 4 | 5);
-  }
-
-  dsaLevelLabel(level: number): string {
-    const labels: Record<number, string> = {
-      1: 'Beginner', 2: 'Basic', 3: 'Intermediate', 4: 'Advanced', 5: 'Expert',
-    };
-    return labels[level] ?? '';
-  }
-
-  // ── Phase 8: Gap practice completion ─────────────────────────────────────────
-
-  /** Called when GapPracticeComponent emits practiceComplete.
-   *  Navigates back to the gap tab and refreshes the analysis so the
-   *  updated readinessScore (calculated server-side from practice answers) is shown. */
-  onPracticeComplete(_event: { avgScore: number }): void {
-    this.sidebarService.setSubNav('gap');
-
-    const gapId = this.gapAnalysis()?.id;
-    if (gapId) {
-      this.aiChatService.getGapAnalysis(gapId).subscribe({
-        next: (updated) => this.gapAnalysis.set(updated),
-        error: () => { /* non-fatal — existing data stays on screen */ },
-      });
-    }
-  }
+  // ── File upload handlers ────────────────────────────────────────────────────
 
   triggerFileInput(): void {
-    document.getElementById('resume-upload')?.click();
+    this.resumeInputRef?.nativeElement.click();
   }
 
   onFileSelected(event: Event): void {
@@ -323,33 +219,65 @@ export class HomeComponent extends CommonApp implements OnInit, OnDestroy {
     this._handleFile(file);
   }
 
-  private _handleFile(file: File | null): void {
-    if (!file) return;
-
-    const validTypes = [
-      'application/pdf',
-      'application/msword',
-      'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-    ];
-
-    if (!validTypes.includes(file.type)) {
-      this.errorMessage.set('Only PDF, DOC, or DOCX files are supported.');
-      return;
-    }
-
-    if (file.size > 5 * 1024 * 1024) {
-      this.errorMessage.set('File must be 5MB or less.');
-      return;
-    }
-
-    this.errorMessage.set(null);
-    this.selectedFile.set(file);
-    this.resumePreviewVisible.set(true);
-  }
-
   removeFile(): void {
     this.selectedFile.set(null);
   }
+
+  private _handleFile(file: File | null): void {
+    if (!file) return;
+    const isPdf = file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf');
+    if (!isPdf) {
+      this.errorMessage.set('Please upload a PDF resume (max 5 MB).');
+      return;
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      this.errorMessage.set('File must be 5 MB or less.');
+      return;
+    }
+    this.errorMessage.set(null);
+    this.selectedFile.set(file);
+  }
+
+  openRecentSession(session: ChatSession): void {
+    this.aiChatService.chatService.selectSession(session.id);
+    this.router.navigate(['/analysis', session.id]);
+  }
+
+  deleteRecentSession(session: ChatSession, event: Event): void {
+    event.stopPropagation();
+    // implement delete handler here using the snippet provided in chat
+    this.confirmDeleteSession.set({id: session.id, title: session.title || 'this analysis'});
+  }
+
+  confirmSessionDelete(): void{
+    const target = this.confirmDeleteSession();
+    if (!target) return;
+    this.confirmDeleteSession.set(null);
+
+    this.aiChatService.chatService.deleteSession(target.id).subscribe({
+      next: () =>{
+        this.aiChatService.chatService.chatSessions.update(list => 
+          list.filter(item => item.id != target.id)
+        );
+        if(this.aiChatService.chatService.selectedSessionId() === target.id){
+          this.aiChatService.chatService.deselectSession();
+        }
+        if(this.analysisState.current()?.sessionId === target.id){
+          this.analysisState.clear();
+        }
+        this.alertService.showAlert('Analyses Deleted.', 'success');
+      },
+      error: () => {
+        this.alertService.showAlert("Could not delete the analysis, Please try again.", "error");
+      }
+    })
+  }
+
+  cancelSessionDelete(): void{
+    this.confirmDeleteSession.set(null);
+  }
+
+  // ── Pipeline execution ──────────────────────────────────────────────────────
 
   runAnalysis(): void {
     const file = this.selectedFile();
@@ -358,177 +286,250 @@ export class HomeComponent extends CommonApp implements OnInit, OnDestroy {
 
     this._resetState();
     this.lastJobDescription.set(jd);
+    this.activeFileName.set(file.name);
     this.isLoading.set(true);
+    this._startElapsedTimer();
     this._setStepStatus('resume', 'active');
+    this._appendPipelineLog('Resume uploaded. Starting secure PDF parsing.');
 
-    // Create a chat session for this analysis (will be saved with results when done)
-    this._createChatSessionForAnalysis(jd);
-
-    // Clear input like chat apps (ChatGPT, Claude)
-    this.inputText.set('');
-    this.selectedFile.set(null);
-    if (this.composerTextareaRef?.nativeElement) {
-      this.composerTextareaRef.nativeElement.style.height = 'auto';
+    if (this.isAuthenticated()) {
+      this._createChatSessionForAnalysis(jd);
     }
 
-    // Single POST — file + jobDescription sent together, streamed back
+    this.inputText.set('');
+    this.selectedFile.set(null);
+
     this.aiChatService.streamCareerPipelineWithFile(file, jd).subscribe({
       next: (event) => this._handleStreamEvent(event),
       error: (err) => {
         console.error('[Pipeline] stream error', err);
-        this.errorMessage.set('Something went wrong. Please try again.');
+        this.errorMessage.set(err?.message || 'Something went wrong while analyzing your resume. Please try again.');
+        this._appendPipelineLog('The analysis stream disconnected. Please try again.', 'error');
+        this._stopElapsedTimer();
         this.isLoading.set(false);
       },
     });
   }
 
-  onKeydown(event: KeyboardEvent): void {
-    if (event.key === 'Enter' && !event.shiftKey) {
-      event.preventDefault();
-      if (this.hasResult()) {
-        this.sendChatMessage();
-      } else {
-        this.runAnalysis();
-      }
-    }
-  }
-
-  sendChatMessage(text?: string): void {
-    const msg = (text ?? this.inputText()).trim();
-    if (!msg || this.isChatting()) return;
-
-    // Clear input
-    this.inputText.set('');
-    if (this.composerTextareaRef?.nativeElement) {
-      this.composerTextareaRef.nativeElement.style.height = 'auto';
-    }
-
-    // Add user bubble immediately
-    const userMsg: ChatMessage = { id: Date.now().toString(), role: 'user', text: msg };
-    this.chatMessages.update(msgs => [...msgs, userMsg]);
-
-    // Add loading AI bubble
-    const aiId = (Date.now() + 1).toString();
-    this.chatMessages.update(msgs => [...msgs, { id: aiId, role: 'ai', text: '', loading: true }]);
-    this.isChatting.set(true);
-
-    this.aiChatService.chatService.sendMessage(msg, this.currentChatSessionId()).subscribe({
-      next: (res) => {
-        const reply = res?.reply ?? 'I couldn\'t generate a response. Please try again.';
-        this.chatMessages.update(msgs =>
-          msgs.map(m => m.id === aiId ? { ...m, text: reply, loading: false } : m)
-        );
-        this.isChatting.set(false);
-        // Persist updated messages
-        this._persistMessages();
-      },
-      error: () => {
-        this.chatMessages.update(msgs =>
-          msgs.map(m => m.id === aiId
-            ? { ...m, text: 'Sorry, I couldn\'t respond right now. Please try again.', loading: false }
-            : m
-          )
-        );
-        this.isChatting.set(false);
-      },
-    });
-  }
-
-  sendSuggestion(prompt: string): void {
-    // "Build my prep roadmap" chip triggers the inline questionnaire (NAV-5)
-    if (prompt === 'Build my prep roadmap') {
-      this.startPrepQuestionnaire();
-      return;
-    }
-    this.sendChatMessage(prompt);
-  }
-
-  onTextareaInput(event: Event): void {
-    const el = event.target as HTMLTextAreaElement;
-    el.style.height = 'auto';
-    el.style.height = `${Math.min(el.scrollHeight, 150)}px`;
-  }
-
-  private _handleStreamEvent(event: any): void {
+  private _handleStreamEvent(event: PipelineStreamEvent): void {
     if (!event) return;
-
-    // Backend sends terminal events (done/error) as SSE event name via _event,
-    // and pipeline step events as data.type inside the 'pipeline' SSE event.
     const eventName = event._event;
-    const stepType  = event.type;
+    const stepType = event.type;
 
-    // ── Terminal events ───────────────────────────────────────────────────────
     if (eventName === 'done' || stepType === 'done') {
+      this._stopElapsedTimer();
+      if (event.success === false) {
+        this.errorMessage.set(this.errorMessage() ?? 'The analysis could not be completed. Please check your PDF and try again.');
+        this._appendPipelineLog('Analysis stopped before the report could be created.', 'error');
+        this._setStepStatus('done', 'failed');
+        this.isLoading.set(false);
+        return;
+      }
+
       this._setStepStatus('done', 'done');
-      this.isLoading.set(false);
-      // Save analysis results to chat session
-      this._saveAnalysisResults();
+      this._appendPipelineLog('Report ready — opening your dedicated analysis view.');
+      this._saveAndNavigateToReport();
       return;
     }
 
     if (eventName === 'error' || stepType === 'error') {
-      this.errorMessage.set(event.message ?? 'Pipeline failed.');
+      this._stopElapsedTimer();
+      this.errorMessage.set(event.message ?? 'Analysis failed. Please try again.');
+      this._appendPipelineLog(event.message ?? 'Pipeline failed.', 'error');
       this.isLoading.set(false);
       return;
     }
 
-    // ── Pipeline step events ──────────────────────────────────────────────────
     switch (stepType) {
       case 'resume':
         if (event.status === 'started') {
           this._setStepStatus('resume', 'active');
+          this._appendPipelineLog('Parsing resume PDF and extracting skills & experience.');
         } else if (event.status === 'completed') {
           this.resumeData.set(event.data);
           this._setStepStatus('resume', 'done');
-          this._setStepStatus('questions', 'active');
+          this._setStepStatus('jobMatch', 'active');
+          this._appendPipelineLog(`Resume parsed — ${event.data?.skillCount ?? event.data?.skills?.length ?? 0} skills identified.`);
         } else if (event.status === 'failed') {
+          this._stopElapsedTimer();
           this._setStepStatus('resume', 'failed');
           this.errorMessage.set(event.message ?? 'Resume parsing failed.');
+          this._appendPipelineLog(event.message ?? 'Resume parsing failed.', 'error');
           this.isLoading.set(false);
         }
         break;
 
       case 'jobMatch':
-        if (event.status === 'completed') {
+        if (event.status === 'started') {
+          this._setStepStatus('jobMatch', 'active');
+          this._appendPipelineLog('Scoring resume skills against the target job description.');
+        } else if (event.status === 'completed') {
           this.jobMatch.set(this._normalizeJobMatch(event.data));
+          this._setStepStatus('jobMatch', 'done');
+          this._setStepStatus('questions', 'active');
+          this._appendPipelineLog(`Role fit calculated — ${event.data?.matchScore ?? 0}% match.`);
+        } else if (event.status === 'failed') {
+          this._setStepStatus('jobMatch', 'failed');
+          this._setStepStatus('questions', 'active');
+          this._appendPipelineLog(event.message ?? 'Role fit scoring failed — continuing.', 'error');
         }
         break;
 
       case 'questions':
         if (event.status === 'started') {
           this._setStepStatus('questions', 'active');
+          this._appendPipelineLog('Crafting resume-grounded assessment questions.');
         } else if (event.status === 'completed') {
           this.questions.set(this._normalizeQuestions(event.data));
           this._setStepStatus('questions', 'done');
+          this._setStepStatus('gap', 'active');
+          this._appendPipelineLog(`${this.questions().length} assessment questions ready.`);
+        } else if (event.status === 'failed') {
+          this._setStepStatus('questions', 'failed');
+          this._setStepStatus('gap', 'active');
+          this._appendPipelineLog(event.message ?? 'Question generation failed — continuing.', 'error');
+        }
+        break;
+
+      case 'gap':
+        if (event.status === 'started') {
+          this._setStepStatus('gap', 'active');
+          this._appendPipelineLog('Classifying blocking vs. nice-to-have skill gaps.');
+        } else if (event.status === 'completed' && event.data) {
+          this.gapAnalysis.set(event.data);
+          this._setStepStatus('gap', 'done');
+          this._setStepStatus('done', 'active');
+          this._appendPipelineLog(`Skill gaps analyzed — readiness score ${event.data?.readinessScore ?? 0}/100.`);
+        } else if (event.status === 'failed') {
+          this._setStepStatus('gap', 'done');
+          this._setStepStatus('done', 'active');
+          this._appendPipelineLog('Gap analysis skipped — finalizing your report.');
         }
         break;
 
       case 'prepRoadmap':
-        // Silently store roadmap data — not shown in stepper
         if (event.status === 'completed' && event.data) {
           this.roadmapData.set(event.data);
         }
         break;
+    }
+  }
 
-      // Phase 8 — Gap Analysis
-      case 'gap':
-        if (event.status === 'started') {
-          this.isGapLoading.set(true);
-        } else if (event.status === 'completed' && event.data) {
-          this.gapAnalysis.set(event.data);
-          this.isGapLoading.set(false);
-          // Patch gapAnalysisId into the active chat session so sidebar sub-nav appears
-          const gapId = event.data?.id;
-          const sid   = this.currentChatSessionId();
-          if (gapId && sid) {
-            this.aiChatService.chatService.chatSessions.update(sessions =>
-              sessions.map(s => s.id === sid ? { ...s, gapAnalysisId: gapId } : s)
-            );
-          }
-        } else if (event.status === 'failed') {
-          this.isGapLoading.set(false);
-        }
-        break;
+  private _saveAndNavigateToReport(): void {
+    const sessionId = this.currentChatSessionId();
+    const match = this.jobMatch();
+    const qs = this.questions();
+    const gap = this.gapAnalysis();
+
+    this.analysisState.setAnalysis({
+      sessionId,
+      fileName: this.activeFileName(),
+      jobDescription: this.lastJobDescription(),
+      resumeData: this.resumeData(),
+      jobMatch: match,
+      questions: qs,
+      questionSetId: this.questionSetId(),
+      gapAnalysis: gap,
+      roadmapData: this.roadmapData(),
+    });
+
+    const navigateNow = () => {
+      this.isLoading.set(false);
+      const targetId = sessionId || 'local';
+      this.router.navigate(['/analysis', targetId]);
+    };
+
+    if (!sessionId || !this.isAuthenticated()) {
+      setTimeout(navigateNow, 350);
+      return;
+    }
+
+    const title = this.targetRole() !== 'Target role'
+      ? this.targetRole()
+      : (this.resumeData()?.name || this.activeFileName() || 'Resume Analysis');
+
+    const results: any = {
+      title,
+      resumeId: this.resumeData()?.id,
+      matchScore: match?.matchScore,
+      matchedSkills: match?.matchedSkills,
+      missingSkills: match?.missingSkills,
+      summary: match?.summary,
+      questions: qs,
+      gapAnalysisId: gap?.id,
+    };
+
+    this.aiChatService.chatService.saveAnalysisResults(sessionId, results).subscribe({
+      next: () => {
+        this.aiChatService.chatService.chatSessions.update(list =>
+          list.map(s => s.id === sessionId
+            ? { ...s, title, matchScore: match?.matchScore, resumeId: this.resumeData()?.id, gapAnalysisId: gap?.id }
+            : s)
+        );
+        setTimeout(navigateNow, 250);
+      },
+      error: () => setTimeout(navigateNow, 250),
+    });
+  }
+
+  // ── On-demand sample preview helpers ────────────────────────────────────────
+
+  toggleSamplePreview(): void {
+    this.showSamplePreview.update(v => !v);
+  }
+
+  selectDemoSample(index: number): void {
+    this.selectedDemoIndex.set(index);
+    this.demoComplete.set(false);
+    this.demoAnswers.set({});
+  }
+
+  runDemo(): void {
+    if (this.demoRunning()) return;
+    if (this._demoTimer) clearInterval(this._demoTimer);
+    this.demoRunning.set(true);
+    this.demoComplete.set(false);
+    this.demoStep.set(0);
+    this.demoAnswers.set({});
+    this._demoTimer = setInterval(() => {
+      const next = this.demoStep() + 1;
+      if (next >= this.demoSteps.length) {
+        if (this._demoTimer) clearInterval(this._demoTimer);
+        this._demoTimer = null;
+        this.demoRunning.set(false);
+        this.demoComplete.set(true);
+        return;
+      }
+      this.demoStep.set(next);
+    }, 850);
+  }
+
+  selectDemoAnswer(questionIndex: number, optionIndex: number): void {
+    this.demoAnswers.update(answers => ({ ...answers, [questionIndex]: optionIndex }));
+  }
+
+  // ── Helpers ─────────────────────────────────────────────────────────────────
+
+  private _freshSteps(): AnalysisStep[] {
+    return [
+      { key: 'resume',    label: 'Parse Resume',       activeDetail: 'Extracting skills, projects, and experience from your PDF…', icon: 'description',   status: 'pending' },
+      { key: 'jobMatch',  label: 'Score Role Fit',     activeDetail: 'Comparing your profile against the target job description…', icon: 'manage_search', status: 'pending' },
+      { key: 'questions', label: 'Craft Assessment',   activeDetail: 'Generating resume-grounded questions with randomized options…', icon: 'psychology', status: 'pending' },
+      { key: 'gap',       label: 'Analyze Skill Gaps', activeDetail: 'Identifying blocking vs. nice-to-have skills & readiness…',  icon: 'analytics',     status: 'pending' },
+      { key: 'done',      label: 'Prepare Report',     activeDetail: 'Saving your analysis and opening your dedicated report…',     icon: 'rocket_launch', status: 'pending' },
+    ];
+  }
+
+  private _startElapsedTimer(): void {
+    this._stopElapsedTimer();
+    this.elapsedSeconds.set(0);
+    this._elapsedTimer = setInterval(() => this.elapsedSeconds.update(s => s + 1), 1000);
+  }
+
+  private _stopElapsedTimer(): void {
+    if (this._elapsedTimer) {
+      clearInterval(this._elapsedTimer);
+      this._elapsedTimer = null;
     }
   }
 
@@ -538,47 +539,91 @@ export class HomeComponent extends CommonApp implements OnInit, OnDestroy {
     );
   }
 
-  private _normalizeQuestions(raw: any): InterviewQuestion[] {
-    if (!raw) {
-      console.warn('[Pipeline] No questions data received');
-      return [];
-    }
+  private _appendPipelineLog(message: string, tone: PipelineLogEntry['tone'] = 'info'): void {
+    const entry: PipelineLogEntry = {
+      id: `${Date.now()}-${this.pipelineLogs().length}`,
+      time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
+      message,
+      tone,
+    };
+    this.pipelineLogs.update(entries => [...entries, entry].slice(-80));
+  }
 
+  private _createChatSessionForAnalysis(jobDescription: string): void {
+    const firstLine = jobDescription.split(/\r?\n/).map(l => l.trim()).find(Boolean) || 'Resume Analysis';
+    const title = firstLine.length > 52 ? `${firstLine.slice(0, 49)}…` : firstLine;
+    this.aiChatService.chatService.createSession(title, jobDescription).subscribe({
+      next: (res) => {
+        const session = res?.data;
+        if (session?.id) {
+          this.currentChatSessionId.set(session.id);
+          this.aiChatService.chatService.chatSessions.update(sessions => [session, ...sessions]);
+          this.aiChatService.chatService.selectSession(session.id);
+        }
+      },
+      error: (err) => console.error('[Chat] Failed to create session:', err),
+    });
+  }
+
+  private _normalizeQuestions(raw: any): InterviewQuestion[] {
+    if (!raw) return [];
     try {
       const list = raw.data?.questions ?? raw.questions ?? (Array.isArray(raw) ? raw : []);
-
-      if (!Array.isArray(list)) {
-        console.warn('[Pipeline] Questions list is not an array:', list);
-        return [];
+      if (typeof raw.data?.id === 'string' && Array.isArray(raw.data?.questions)) {
+        this.questionSetId.set(raw.data.id);
       }
+      if (!Array.isArray(list)) return [];
 
       return list
         .map((item: any) => {
-          if (typeof item === 'string') {
-            return { question: item };
-          }
+          if (typeof item === 'string') return { question: item };
+          const question = String(item?.questionText ?? item?.question ?? '').trim();
+          const evaluationCriteria = Array.isArray(item?.evaluationCriteria)
+            ? item.evaluationCriteria.filter((c: any) => typeof c === 'string' && c.trim())
+            : typeof item?.evaluationCriteria === 'string' ? [item.evaluationCriteria.trim()] : [];
+          const options = Array.isArray(item?.options)
+            ? item.options.filter((o: any) => typeof o === 'string' && o.trim()).slice(0, 4)
+            : [];
+          const correctOptionIndex = Number.isInteger(item?.correctOptionIndex) && item.correctOptionIndex >= 0 && item.correctOptionIndex <= 3
+            ? item.correctOptionIndex : -1;
+          const correctOptionIndices = Array.isArray(item?.correctOptionIndices)
+            ? item.correctOptionIndices.filter((n: any) => Number.isInteger(n) && n >= 0 && n <= 3)
+            : (correctOptionIndex >= 0 ? [correctOptionIndex] : []);
+          const rawType = typeof item?.questionType === 'string' ? item.questionType.toLowerCase() : '';
+          const questionType = (rawType === 'single' || rawType === 'multi' || rawType === 'text')
+            ? rawType
+            : (options.length > 0 ? (correctOptionIndices.length > 1 ? 'multi' : 'single') : 'text');
+
           return {
-            category: item.category || '',
-            question: item.question || '',
-            difficulty: item.difficulty || 'medium',
-            type: item.type || 'conceptual',
-            followUp: item.followUp,
-            expectedKeyPoints: Array.isArray(item.expectedKeyPoints) ? item.expectedKeyPoints : []
+            id: item?.id,
+            category: typeof item?.category === 'string' ? item.category : '',
+            question,
+            questionText: typeof item?.questionText === 'string' ? item.questionText : question,
+            questionType,
+            difficulty: item?.difficulty || 'medium',
+            type: item?.type || 'scenario',
+            targetSkill: typeof item?.targetSkill === 'string' ? item.targetSkill : undefined,
+            sourceClaim: typeof item?.sourceClaim === 'string' ? item.sourceClaim : undefined,
+            evaluationCriteria,
+            options,
+            correctOptionIndex,
+            correctOptionIndices,
+            selectedOptionIndex: Number.isInteger(item?.selectedOptionIndex) ? item.selectedOptionIndex : null,
+            voiceAudioPath: typeof item?.voiceAudioPath === 'string' ? item.voiceAudioPath : null,
+            followUp: item?.followUp,
+            expectedKeyPoints: evaluationCriteria.length ? evaluationCriteria
+              : Array.isArray(item?.expectedKeyPoints) ? item.expectedKeyPoints : [],
           };
         })
         .filter((q: InterviewQuestion) => !!q.question?.trim());
-    } catch (err: any) {
+    } catch (err) {
       console.error('[Pipeline] Error normalizing questions:', err);
       return [];
     }
   }
 
   private _normalizeJobMatch(raw: any): JobMatchData | null {
-    if (!raw) {
-      console.warn('[Pipeline] No job match data received');
-      return null;
-    }
-
+    if (!raw) return null;
     try {
       return {
         matchScore: Math.min(100, Math.max(0, Number(raw.matchScore ?? 0))),
@@ -586,237 +631,25 @@ export class HomeComponent extends CommonApp implements OnInit, OnDestroy {
         missingSkills: Array.isArray(raw.missingSkills) ? raw.missingSkills.filter((s: any) => typeof s === 'string') : [],
         summary: String(raw.summary ?? '').trim(),
       };
-    } catch (err: any) {
-      console.error('[Pipeline] Error normalizing job match:', err);
+    } catch {
       return null;
     }
   }
 
   private _resetState(): void {
+    this._stopElapsedTimer();
     this.resumeData.set(null);
     this.questions.set([]);
+    this.questionSetId.set(null);
     this.jobMatch.set(null);
+    this.gapAnalysis.set(null);
     this.roadmapData.set(null);
-    this.gapAnalysis.set(null);      // Phase 8
-    this.isGapLoading.set(false);   // Phase 8
-    this.resumePreviewVisible.set(false);
     this.errorMessage.set(null);
     this.currentChatSessionId.set(null);
     this.lastJobDescription.set('');
-    this.sidebarService.resetNav();
-    this.chatMessages.set([]);
-    this.isChatting.set(false);
-    // Prep questionnaire reset
-    this.prepQuestActive.set(false);
-    this.prepQuestStep.set(1);
-    this.prepTargetCompany.set('');
-    this.prepDsaLevel.set(3);
-    this.prepSdLevel.set(3);
-    this.prepQuestDone.set(false);
-    this.isGeneratingRoadmap.set(false);
-    // Cancel any pending feedback timer
-    if (this._feedbackTimer) {
-      clearTimeout(this._feedbackTimer);
-      this._feedbackTimer = null;
-    }
-    this.analysisSteps.set([
-      { key: 'resume',    label: 'Reading your resume',         icon: 'upload_file', status: 'pending' },
-      { key: 'questions', label: 'Crafting your prep questions', icon: 'psychology',  status: 'pending' },
-      { key: 'done',      label: 'Your analysis is ready!',     icon: 'celebration', status: 'pending' },
-    ]);
-  }
-
-  // ── Create chat session for this analysis ────────────────────────────────────
-
-  private _createChatSessionForAnalysis(jobDescription: string): void {
-    // Use ChatService directly to create session with job description
-    this.aiChatService.chatService.createSession('New Chat', jobDescription).subscribe({
-      next: (res) => {
-        const session = res?.data;
-        if (session?.id) {
-          this.currentChatSessionId.set(session.id);
-          // Update chat service to reflect new session
-          this.aiChatService.chatService.chatSessions.update(sessions => [session, ...sessions]);
-          this.aiChatService.chatService.selectSession(session.id);
-        }
-      },
-      error: (err) => {
-        console.error('[Chat] Failed to create session:', err);
-      }
-    });
-  }
-
-  // ── Save analysis results to chat session ────────────────────────────────────
-
-  private _saveAnalysisResults(): void {
-    const sessionId = this.currentChatSessionId();
-    if (!sessionId) return;
-
-    const match = this.jobMatch();
-    const qs = this.questions();
-
-    const results = {
-      resumeId: this.resumeData()?.id,
-      matchScore: match?.matchScore,
-      matchedSkills: match?.matchedSkills,
-      missingSkills: match?.missingSkills,
-      summary: match?.summary,
-      questions: qs,
-    };
-
-    this.aiChatService.chatService.saveAnalysisResults(sessionId, results).subscribe({
-      error: () => {},
-    });
-
-    // Trigger feedback modal for authenticated users after 5 minutes
-    if (!this.isGuest() && !localStorage.getItem('prepai_feedback_done')) {
-      if (this._feedbackTimer) clearTimeout(this._feedbackTimer);
-      this._feedbackTimer = setTimeout(() => {
-        this.showFeedback.set(true);
-      }, 5 * 60 * 1000);
-    }
-  }
-
-  // ── Load session details from sidebar click ───────────────────────────────────
-
-  private _loadSessionFromSidebar(sessionId: string): void {
-    this.aiChatService.chatService.getSessionDetails(sessionId).subscribe({
-      next: (res) => {
-        const session = res?.data ?? res;
-        if (!session) return;
-
-        // Reset state first so old results don't bleed through
-        this._resetState();
-        this.currentChatSessionId.set(sessionId);
-        this.errorMessage.set(null);
-        this.sidebarService.resetNav();
-
-        // Restore job description so Cover Letter and Tailor Resume can auto-generate
-        this.lastJobDescription.set(session.jobDescription ?? '');
-
-        if (session.questions?.length) {
-          this.questions.set(this._normalizeQuestions(session));
-        }
-
-        if (session.matchScore != null) {
-          this.jobMatch.set({
-            matchScore: session.matchScore,
-            matchedSkills: session.matchedSkills ?? [],
-            missingSkills: session.missingSkills ?? [],
-            summary: session.summary ?? '',
-          });
-          // Restore resumeData with id so ATS/Cover Letter/Tailor tabs reappear
-          this.resumeData.set({
-            id: session.resumeId ?? undefined,
-            name: session.title,
-          });
-          this.resumePreviewVisible.set(true);
-        }
-
-        // Restore persisted chat messages (fix 3)
-        const rawMessages: any[] = Array.isArray(session.messages) ? session.messages : [];
-        const restored = rawMessages
-          .filter(m => m?.role && m?.text)
-          .map((m: any, i: number) => ({
-            id: `hist-${i}-${Date.now()}`,
-            role: m.role as 'user' | 'ai',
-            text: m.text,
-          }));
-        this.chatMessages.set(restored);
-
-        // Restore roadmap if one was saved in this session
-        if (session.roadmapId) {
-          this.aiChatService.getRoadmap(session.roadmapId).subscribe({
-            next: (roadmap) => {
-              this.roadmapData.set(roadmap);
-              this.prepQuestDone.set(true);
-              this._addRoadmapSidebarItem(session.roadmapId, roadmap?.domain);
-            },
-            error: () => {},
-          });
-        }
-
-        // Phase 8 — restore gap analysis if one was saved in this session
-        if ((session as any).gapAnalysisId) {
-          this.isGapLoading.set(true);
-          this.aiChatService.getGapAnalysis((session as any).gapAnalysisId).subscribe({
-            next: (gap) => {
-              this.gapAnalysis.set(gap);
-              this.isGapLoading.set(false);
-              // Ensure sidebar sub-nav reflects gapAnalysisId
-              this.aiChatService.chatService.chatSessions.update(sessions =>
-                sessions.map(s => s.id === sessionId
-                  ? { ...s, gapAnalysisId: (session as any).gapAnalysisId }
-                  : s
-                )
-              );
-            },
-            error: () => { this.isGapLoading.set(false); },
-          });
-        }
-      },
-      error: (err) => {
-        console.error('[Chat] Failed to load session details:', err);
-      }
-    });
-  }
-
-  // ── Message persistence helpers ───────────────────────────────────────────────
-
-  private _persistMessages(): void {
-    const sessionId = this.currentChatSessionId();
-    if (!sessionId || this.isGuest()) return;
-    // Only save non-loading messages
-    const toSave = this.chatMessages()
-      .filter(m => !m.loading)
-      .map(m => ({ role: m.role, text: m.text, timestamp: new Date().toISOString() }));
-    this.aiChatService.chatService.saveAnalysisResults(sessionId, { messages: toSave } as any)
-      .subscribe({ error: () => {} });
-  }
-
-  // ── Roadmap sidebar helpers ───────────────────────────────────────────────────
-
-  private _addRoadmapSidebarItem(roadmapId: string, domain: string = 'fullstack'): void {
-    // Patch roadmapId into the active session in chatSessions signal so sidebar sub-nav appears
-    const sessionId = this.currentChatSessionId();
-    if (sessionId) {
-      this.aiChatService.chatService.chatSessions.update(sessions =>
-        sessions.map(s => s.id === sessionId ? { ...s, roadmapId } : s)
-      );
-    }
-
-    // Keep global sidebar menu item for quick access (backward compat + new-session case)
-    this.removeMenuItem('prep-roadmap');
-    this.addMenuItem({
-      label: 'Prep Roadmap',
-      icon: 'route',
-      key: 'prep-roadmap',
-      tooltip: `Your personalised ${domain} prep roadmap`,
-      action: () => {
-        this.aiChatService.getRoadmap(roadmapId).subscribe({
-          next: (roadmap) => {
-            this.roadmapData.set(roadmap);
-            this.prepQuestDone.set(true);
-            this.sidebarService.setSubNav('roadmap');
-            this.router.navigate(['/']);
-          },
-          error: () => {},
-        });
-      },
-    });
-  }
-
-  private _saveRoadmapMeta(id: string, domain: string): void {
-    try {
-      localStorage.setItem('prepai_roadmap', JSON.stringify({ id, domain }));
-    } catch (_) {}
-  }
-
-  private _getSavedRoadmapMeta(): { id: string; domain: string } | null {
-    try {
-      const raw = localStorage.getItem('prepai_roadmap');
-      if (!raw) return null;
-      return JSON.parse(raw);
-    } catch (_) { return null; }
+    this.activeFileName.set('');
+    this.pipelineLogs.set([]);
+    this.elapsedSeconds.set(0);
+    this.analysisSteps.set(this._freshSteps());
   }
 }

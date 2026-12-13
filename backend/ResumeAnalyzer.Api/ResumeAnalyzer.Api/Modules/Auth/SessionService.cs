@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using Microsoft.EntityFrameworkCore;
 using ResumeAnalyzer.Api.Data;
 
@@ -30,11 +31,14 @@ public class SessionService
         _secure = _crossSite || env.IsProduction();
     }
 
+    private static string GenerateToken()
+        => Convert.ToHexString(RandomNumberGenerator.GetBytes(32)).ToLowerInvariant();
+
     // ── Create a guest session and set the cookie ────────────────────────────
 
     public async Task<string> CreateGuestSession(HttpResponse res)
     {
-        var session = new Session { ExpiresAt = DateTime.UtcNow.Add(GuestTtl) };
+        var session = new Session { Token = GenerateToken(), ExpiresAt = DateTime.UtcNow.Add(GuestTtl) };
         _db.Sessions.Add(session);
         await _db.SaveChangesAsync();
 
@@ -74,8 +78,29 @@ public class SessionService
     public async Task UpgradeSession(string token, string userId, HttpResponse res)
     {
         var session = await _db.Sessions.FirstOrDefaultAsync(s => s.Token == token);
-        if (session == null) return;
+        var newToken = GenerateToken();
 
+        // Prevent session fixation and cross-account hijack:
+        // If no session exists or it already belongs to a different user, mint a brand-new session.
+        if (session == null || (session.UserId != null && session.UserId != userId))
+        {
+            var fresh = new Session
+            {
+                Token = newToken,
+                UserId = userId,
+                ExpiresAt = DateTime.UtcNow.Add(AuthTtl),
+            };
+            _db.Sessions.Add(fresh);
+            await _db.SaveChangesAsync();
+
+            SetCookie(res, newToken, AuthTtl);
+            _logger.LogInformation("[Session] minted fresh auth session -> userId={UserId}", userId);
+            return;
+        }
+
+        // Rotate token in place so any pre-auth fixated cookie becomes invalid immediately.
+        var oldToken = session.Token;
+        session.Token = newToken;
         session.UserId = userId;
         session.ExpiresAt = DateTime.UtcNow.Add(AuthTtl);
         await _db.SaveChangesAsync();
@@ -84,16 +109,28 @@ public class SessionService
         // not pass through a pipeline call that populated GuestResumeId. Accept the
         // session's database ID too for records created by older session-key paths.
         await _db.Resumes
-            .Where(r => (r.SessionId == token || r.SessionId == session.Id) && r.UserId == null)
+            .Where(r => (r.SessionId == oldToken || r.SessionId == session.Id) && r.UserId == null)
             .ExecuteUpdateAsync(s => s.SetProperty(r => r.UserId, userId));
 
         // Migrate orphaned pipeline sessions
         await _db.PipelineSessions
-            .Where(p => p.SessionId == token && p.UserId == null)
+            .Where(p => p.SessionId == oldToken && p.UserId == null)
             .ExecuteUpdateAsync(s => s.SetProperty(p => p.UserId, userId));
 
-        SetCookie(res, token, AuthTtl);
-        _logger.LogInformation("[Session] upgraded token -> userId={UserId}", userId);
+        // Migrate orphaned gap analyses linked to this user's migrated resumes
+        var userResumeIds = await _db.Resumes.AsNoTracking()
+            .Where(r => r.UserId == userId)
+            .Select(r => r.Id)
+            .ToListAsync();
+        if (userResumeIds.Count > 0)
+        {
+            await _db.GapAnalyses
+                .Where(g => g.UserId == null && g.ResumeId != null && userResumeIds.Contains(g.ResumeId))
+                .ExecuteUpdateAsync(s => s.SetProperty(g => g.UserId, userId));
+        }
+
+        SetCookie(res, newToken, AuthTtl);
+        _logger.LogInformation("[Session] upgraded + rotated token -> userId={UserId}", userId);
     }
 
     // ── Invalidate session (logout) ──────────────────────────────────────────

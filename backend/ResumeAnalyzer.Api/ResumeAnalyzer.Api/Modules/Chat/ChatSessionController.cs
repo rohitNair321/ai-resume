@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Mvc;
 using ResumeAnalyzer.Api.Modules.Auth;
+using System.ComponentModel.DataAnnotations;
 
 namespace ResumeAnalyzer.Api.Modules.Chat;
 
@@ -11,7 +12,7 @@ public class CreateChatSessionDto
 
 public class ChatMessageDto
 {
-    public string Message { get; set; } = "";
+    [Required, MaxLength(4000)] public string Message { get; set; } = "";
     public string? SessionId { get; set; }
 }
 
@@ -90,10 +91,10 @@ public class ChatSessionController : ControllerBase
     // ── Chat with AI about resume analysis (legacy: body.sessionId) ──────────
 
     [HttpPost("message")]
+    [AuthGuard]
     public async Task<IActionResult> ChatMessage([FromBody] ChatMessageDto body)
     {
-        var session = await _sessionService.GetSession(Request);
-        var userId = session?.UserId;
+        var userId = HttpContext.RequiredUser().Id;
 
         var reply = await _chatSessionService.ChatWithAi(body.SessionId, userId, body.Message);
         return Ok(new { reply });
@@ -102,10 +103,10 @@ public class ChatSessionController : ControllerBase
     // ── Chat with AI — per-session endpoint (NAV-3) ───────────────────────────
 
     [HttpPost("sessions/{id}/message")]
+    [AuthGuard]
     public async Task<IActionResult> ChatSessionMessage(string id, [FromBody] ChatMessageDto body)
     {
-        var session = await _sessionService.GetSession(Request);
-        var userId = session?.UserId;
+        var userId = HttpContext.RequiredUser().Id;
 
         var reply = await _chatSessionService.ChatWithAi(id, userId, body.Message);
         return Ok(new { reply });

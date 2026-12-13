@@ -12,6 +12,10 @@ export interface AdminUserRow {
   displayName: string | null;
   avatarUrl: string | null;
   role: string;
+  plan: string;
+  billingBypass: boolean;
+  monthlyResumeUsage?: number;
+  monthlyResumeLimit?: number;
   provider: string;
   isVerified: boolean;
   createdAt: string;
@@ -30,7 +34,6 @@ export interface AdminUserRow {
 }
 
 export interface AdminUserDetail extends AdminUserRow {
-  plan?: string;
   gapPracticeCount?: number;
   reviewCount?: number;
   jobTrackerCount?: number;
@@ -46,6 +49,8 @@ export interface PlatformStats {
   activeThisMonth: number;
   totalResumes: number;
   totalQuestionAttempts: number;
+  totalQuestionsGenerated: number;
+  activeSessions: number;
 
   funnelSteps: { label: string; count: number }[];
   dailySignups: { date: string; count: number }[];
@@ -64,10 +69,18 @@ export interface FeedbackItem {
   rating: number;
   features: string[];
   suggestions: string;
+  parsingAccuracyRating: number;
+  questionRelevanceRating: number;
+  overallSatisfaction: number;
+  frictionComments: string;
+  targetMissingFeatures: string;
   recommend: string;
   page: string | null;
   status: string;
   createdAt: string;
+  repliedAt: string | null;
+  repliedBy: string | null;
+  replyMessage: string | null;
   email: string | null;
   name: string | null;
   userId: string | null;
@@ -77,6 +90,24 @@ export interface FeedbackResponse {
   data: FeedbackItem[];
   total: number;
   summary: { count: number; avgRating: number; promoters: number; detractors: number; newCount: number };
+}
+
+export interface FeedbackAnalytics {
+  avgParsing: number;
+  avgRelevance: number;
+  avgSatisfaction: number;
+  totalCount: number;
+  distribution: Record<string, number>; // Overall satisfaction counts by 1–5 rating.
+  totalReviews: number;
+  averageParsingAccuracy: number;
+  averageQuestionRelevance: number;
+  averageSatisfaction: number;
+  ratingDistributions: {
+    parsingAccuracy: Record<string, number>;
+    questionRelevance: Record<string, number>;
+    satisfaction: Record<string, number>;
+  };
+  trend: { date: string; count: number; parsingAccuracy: number; questionRelevance: number; satisfaction: number }[];
 }
 
 // ── Service ───────────────────────────────────────────────────────────────────
@@ -108,8 +139,25 @@ export class AdminApiService {
 
   getStats(): Observable<PlatformStats> {
     return this.http.get<PlatformStats>(
-      `${this.api.admin}/stats`,
+      `${this.api.admin}/dashboard-stats`,
       { withCredentials: true },
+    );
+  }
+
+  createUser(payload: { name: string; email: string; role: string }): Observable<{
+    user: Pick<AdminUserRow, 'id' | 'name' | 'email' | 'role' | 'plan'>;
+    temporaryPassword: string;
+  }> {
+    return this.http.post<any>(`${this.api.admin}/users`, payload, { withCredentials: true });
+  }
+
+  deleteUser(userId: string): Observable<void> {
+    return this.http.delete<void>(`${this.api.admin}/users/${userId}`, { withCredentials: true });
+  }
+
+  toggleBillingBypass(userId: string): Observable<{ id: string; billingBypass: boolean }> {
+    return this.http.post<{ id: string; billingBypass: boolean }>(
+      `${this.api.admin}/users/${userId}/bypass-tier`, {}, { withCredentials: true },
     );
   }
 
@@ -127,6 +175,23 @@ export class AdminApiService {
       `${this.api.admin}/feedback`,
       { params: { page, limit }, withCredentials: true },
     );
+  }
+
+  getFeedbackAnalytics(): Observable<FeedbackAnalytics> {
+    return this.http.get<FeedbackAnalytics>(`${this.api.admin}/feedback/analytics`, { withCredentials: true });
+  }
+
+  getFeedbackRecords(): Observable<FeedbackResponse> {
+    return this.http.get<FeedbackResponse>(
+      `${this.api.admin}/feedback/records`,
+      { withCredentials: true },
+    );
+  }
+
+  replyToFeedback(id: string, message: string): Observable<{
+    id: string; repliedAt: string; repliedBy: string; replyMessage: string; email: string;
+  }> {
+    return this.http.post<any>(`${this.api.admin}/feedback/${id}/reply`, { message }, { withCredentials: true });
   }
 
   updateFeedbackStatus(id: string, status: string): Observable<{ id: string; status: string }> {

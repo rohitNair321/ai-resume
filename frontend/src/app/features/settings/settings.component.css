@@ -1,7 +1,37 @@
 .settings-page {
-  max-width: 680px;
+  max-width: 860px;
   margin: 0 auto;
   padding: 2rem 1.5rem 4rem;
+}
+
+.settings-subtitle { margin: 0.2rem 0 0; color: var(--text-secondary); font: 400 0.9rem/1.5 var(--font-ui); }
+.settings-migration-card {
+  display: flex; align-items: center; justify-content: space-between; gap: 1rem;
+  padding: 1rem 1.25rem; margin: 0 0 1.25rem;
+  border: 1px solid color-mix(in srgb, var(--primary) 28%, var(--border));
+  border-radius: var(--radius-16, 16px);
+  background: color-mix(in srgb, var(--primary-glow) 34%, var(--surface));
+}
+.settings-migration-card h2 { margin: 0 0 0.25rem; font: 500 1.1rem var(--font-display); color: var(--text-primary); }
+.settings-migration-card p { margin: 0; font-size: 0.875rem; color: var(--text-secondary); }
+.settings-migration-card .btn-primary { border-radius: var(--radius-pill, 9999px); background: var(--primary); color: white; }
+
+/* Keep the MVP account surface focused while retaining deferred settings markup and state. */
+.settings-page > .search-bar { display: none; }
+.settings-page > .settings-card:nth-of-type(n + 4) { display: none; }
+.settings-page > app-billing-card { display: block; margin-bottom: 1.25rem; }
+.settings-page .settings-card { border-radius: var(--radius-16, 16px); box-shadow: 0 8px 28px rgba(26, 21, 35, 0.045); }
+.settings-page .settings-title { font: 500 1.8rem/1.15 var(--font-display); }
+.settings-success-banner {
+  margin: 0.5rem 0 0; padding: 0.65rem 0.8rem;
+  border: 1px solid color-mix(in srgb, var(--success) 25%, var(--border));
+  border-radius: var(--radius-8, 8px);
+  background: color-mix(in srgb, var(--success) 8%, var(--surface));
+  color: var(--success); font-size: 0.875rem;
+}
+@media (max-width: 600px) {
+  .settings-migration-card { align-items: stretch; flex-direction: column; }
+  .settings-migration-card .btn-primary { width: 100%; }
 }
 
 .settings-header {

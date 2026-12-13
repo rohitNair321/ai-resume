@@ -89,9 +89,11 @@
       <!-- Section editors -->
       <div class="section-editor">
         @if (activeSection() === 'personalInfo') {
+          @if (importedFromUpload()) { <div class="autofill-banner"><span class="material-icons">task_alt</span> Auto-filled from your upload</div> }
           <app-personal-info-editor [data]="document()?.personalInfo ?? {}" (changed)="updateSection('personalInfo', $event)" />
         }
         @if (activeSection() === 'summary') {
+          @if (importedFromUpload()) { <div class="autofill-banner"><span class="material-icons">task_alt</span> Auto-filled from your upload</div> }
           <app-summary-editor
             [data]="document()?.summary ?? {}"
             [canUndo]="summaryBeforeEnhance() !== null"
@@ -100,12 +102,15 @@
             (undo)="undoSummaryEnhancement()" />
         }
         @if (activeSection() === 'experience') {
+          @if (importedFromUpload()) { <div class="autofill-banner"><span class="material-icons">task_alt</span> Experience and bullets imported from your upload</div> }
           <app-experience-editor [data]="document()?.experience ?? []" (changed)="updateSection('experience', $event)" (enhanceBullet)="enhanceBulletFromEditor($event)" />
         }
         @if (activeSection() === 'education') {
+          @if (importedFromUpload()) { <div class="autofill-banner"><span class="material-icons">task_alt</span> Auto-filled from your upload</div> }
           <app-education-editor [data]="document()?.education ?? []" (changed)="updateSection('education', $event)" />
         }
         @if (activeSection() === 'skills') {
+          @if (importedFromUpload()) { <div class="autofill-banner"><span class="material-icons">task_alt</span> Skills grouped from your upload</div> }
           <app-skills-editor [data]="document()?.skills ?? []" (changed)="updateSection('skills', $event)" (suggest)="suggestSkills()" />
         }
         @if (activeSection() === 'certifications') {
@@ -126,6 +131,59 @@
 
     <!-- Right: compact template strip → color picker → live preview → export bar -->
     <div class="builder__right">
+
+      <section class="tailoring-panel" aria-labelledby="tailoring-title">
+        <div class="tailoring-panel__heading">
+          <div>
+            <span class="tailoring-panel__eyebrow"><span class="material-icons">auto_awesome</span> ATS OPTIMIZATION</span>
+            <h2 id="tailoring-title">Tailoring to {{ document()?.personalInfo?.jobTitle || 'your target role' }}</h2>
+          </div>
+          @if (atsScore() !== null) {
+          <span class="tailoring-score" [class.tailoring-score--good]="(atsScore() ?? 0) >= 75">{{ atsScore() }}/100 ATS</span>
+          }
+        </div>
+        <label class="visually-hidden" for="builder-job-description">Target job description</label>
+        <textarea id="builder-job-description" class="tailoring-panel__jd"
+          [ngModel]="document()?.targetJobDescription ?? ''"
+          (ngModelChange)="updateTargetJobDescription($event)"
+          placeholder="Paste the target job description to get tailored bullet suggestions..." rows="3"></textarea>
+        <div class="tailoring-panel__actions">
+          <p>Keep every suggested change grounded in your experience.</p>
+          <button class="tailor-regenerate-btn" type="button" (click)="tailorAndRegenerate()" [disabled]="isTailoring() || !document()?.resumeId">
+            @if (isTailoring()) { <span class="builder-spinner"></span> Tailoring... }
+            @else { <span class="material-icons">auto_awesome</span> Tailor &amp; Regenerate }
+          </button>
+        </div>
+        @if (!document()?.resumeId) { <p class="tailoring-hint">Import a parsed resume to enable AI tailoring.</p> }
+        @if (tailoringError()) { <p class="tailoring-error" role="alert">{{ tailoringError() }}</p> }
+
+        @if (suggestedAdditions().length || missingSkills().length) {
+        <div class="tailoring-recommendations">
+          @if (suggestedAdditions().length) {
+          <div><strong>Suggested additions to experience</strong><div class="recommendation-chips">
+            @for (skill of suggestedAdditions().slice(0, 8); track skill) { <span>+ {{ skill }}</span> }
+          </div></div>
+          }
+          @if (missingSkills().length) {
+          <div><strong>Still missing</strong><div class="recommendation-chips recommendation-chips--muted">
+            @for (skill of missingSkills().slice(0, 6); track skill) { <span>{{ skill }}</span> }
+          </div></div>
+          }
+        </div>
+        }
+        @if (tailoringSections().length) {
+        <div class="tailoring-results" aria-live="polite">
+          @for (section of tailoringSections(); track $index) {
+          @for (bullet of section.bullets ?? []; track $index) {
+          <article class="tailoring-suggestion">
+            <p>{{ bullet.rewritten }}</p>
+            <button type="button" (click)="applyTailoredBullet(bullet)">Use suggestion</button>
+          </article>
+          }
+          }
+        </div>
+        }
+      </section>
 
       <!-- ① Compact template strip (horizontal scroll) -->
       <div class="template-selector__row">
@@ -163,16 +221,16 @@
       <div class="export-bar">
         <button class="btn btn-export" [disabled]="!!isExporting()" (click)="export('pdf')">
           <span class="material-icons">picture_as_pdf</span>
-          {{ isExporting() === 'pdf' ? 'Exporting…' : 'PDF' }}
+          {{ isExporting() === 'pdf' ? 'Exporting…' : 'Export PDF' }}
         </button>
         <button class="btn btn-export" [disabled]="!!isExporting()" (click)="export('docx')">
           <span class="material-icons">description</span>
           {{ isExporting() === 'docx' ? 'Exporting…' : 'DOCX' }}
         </button>
-        <button class="btn btn-export btn-export--naukri" [disabled]="!!isExporting()" (click)="export('naukri')">
+        <!-- <button class="btn btn-export btn-export--naukri" [disabled]="!!isExporting()" (click)="export('naukri')">
           <span class="material-icons">work</span>
-          {{ isExporting() === 'naukri' ? 'Exporting…' : 'Naukri DOCX' }}
-        </button>
+          {{ isExporting() === 'naukri' ? 'Exporting…' : 'Download Naukri DOCX' }}
+        </button> -->
       </div>
 
     </div>
@@ -207,3 +265,8 @@
 
 </div>
 }
+
+<app-feedback-modal
+  [visible]="showFeedback()"
+  [cacheKey]="feedbackCacheKey()"
+  (closed)="showFeedback.set(false)" />

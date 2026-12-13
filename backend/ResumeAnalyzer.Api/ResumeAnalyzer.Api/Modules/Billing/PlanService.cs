@@ -1,3 +1,4 @@
+using DocumentFormat.OpenXml.Drawing.Charts;
 using Microsoft.EntityFrameworkCore;
 using ResumeAnalyzer.Api.Common;
 using ResumeAnalyzer.Api.Config;
@@ -13,11 +14,13 @@ public class PlanService
 {
     private readonly AppDbContext _db;
     private readonly ILogger<PlanService> _logger;
+    private readonly IWebHostEnvironment _environment;
 
-    public PlanService(AppDbContext db, ILogger<PlanService> logger)
+    public PlanService(AppDbContext db, ILogger<PlanService> logger, IWebHostEnvironment environment)
     {
         _db = db;
         _logger = logger;
+        _environment = environment;
     }
 
     private static string CurrentPeriod => DateTime.UtcNow.ToString("yyyy-MM");
@@ -28,6 +31,9 @@ public class PlanService
         return Plans.IsValid(plan ?? "") ? plan! : Plans.Free;
     }
 
+    private Task<bool> HasBillingBypass(string userId)
+        => _db.Users.Where(u => u.Id == userId).Select(u => u.BillingBypass).FirstOrDefaultAsync();
+
     /// <summary>True if the user's plan gets the premium (cloud) AI model tier.</summary>
     public async Task<bool> IsPremium(string userId)
         => PlanLimits.For(await GetPlan(userId)).CloudAi;
@@ -35,25 +41,49 @@ public class PlanService
     /// <summary>Throw 402 if the metric's monthly limit is already reached, else record one use.</summary>
     public async Task EnsureAndConsume(string userId, string metric)
     {
+        if (_environment.IsDevelopment())
+        {
+            _logger.LogWarning("[PlanService] Bypassing billing quota check in Development environment");
+            return;
+        }
+
+        if (await HasBillingBypass(userId)) return;
+
         var plan = await GetPlan(userId);
         var limit = PlanLimits.For(plan).LimitFor(metric);
 
         if (limit == 0)
             throw new QuotaExceededException(UpgradeMessage(metric, plan), metric);
 
-        if (limit != PlanLimits.Unlimited)
+        if (limit == PlanLimits.Unlimited)
         {
-            var used = await GetUsage(userId, metric);
-            if (used >= limit)
-                throw new QuotaExceededException(UpgradeMessage(metric, plan), metric);
+            await Increment(userId, metric);
+            //var used = await GetUsage(userId, metric);
+            //if (used >= limit)
+            //    throw new QuotaExceededException(UpgradeMessage(metric, plan), metric);
+            return;
         }
 
-        await Increment(userId, metric);
+        if (!await TryConsume(userId, metric, limit))
+        {
+            throw new QuotaExceededException(UpgradeMessage(metric, plan), metric);
+        }
+
     }
+
+
 
     /// <summary>Throw 402 unless the user's plan includes premium features (tailor, cover letter, …).</summary>
     public async Task EnsurePremiumFeature(string userId, string featureLabel)
     {
+        if (_environment.IsDevelopment())
+        {
+            _logger.LogWarning("[PlanService] Bypassing billing quota check in Development environment");
+            return;
+        }
+
+        if (await HasBillingBypass(userId)) return;
+
         var plan = await GetPlan(userId);
         if (!PlanLimits.For(plan).PremiumFeatures)
             throw new QuotaExceededException($"{featureLabel} is a Pro feature. Upgrade to unlock it.");
@@ -96,13 +126,53 @@ public class PlanService
 
     // ── internals ────────────────────────────────────────────────────────────
 
-    private Task<int> GetUsage(string userId, string metric)
+    //private Task<int> GetUsage(string userId, string metric)
+    //{
+    //    var period = CurrentPeriod;
+    //    return _db.UsageRecords
+    //        .Where(u => u.UserId == userId && u.Metric == metric && u.Period == period)
+    //        .Select(u => u.Count)
+    //        .FirstOrDefaultAsync();
+    //}
+
+    private async Task<bool> TryConsume(string userId, string metric, int limit)
     {
         var period = CurrentPeriod;
-        return _db.UsageRecords
-            .Where(u => u.UserId == userId && u.Metric == metric && u.Period == period)
-            .Select(u => u.Count)
-            .FirstOrDefaultAsync();
+
+        // 1. Atomic check + increment in one SQL UPDATE (Postgres locks the row)
+        var affected = await _db.UsageRecords
+            .Where(u => u.UserId == userId && u.Metric == metric && u.Period == period && u.Count < limit)
+            .ExecuteUpdateAsync(s => s
+                .SetProperty(u => u.Count, u => u.Count + 1)
+                .SetProperty(u => u.UpdatedAt, DateTime.UtcNow));
+
+        if (affected > 0) return true;
+
+        // 2. If a row already exists, affected == 0 means Count >= limit (quota exhausted)
+        var exists = await _db.UsageRecords
+            .AnyAsync(u => u.UserId == userId && u.Metric == metric && u.Period == period);
+        
+        if (exists) return false;
+
+        //3. No row yet for this month -> insert Count = 1
+        try
+        {
+            _db.UsageRecords.Add(new UsageRecord { UserId = userId, Metric = metric, Period = period, Count = 1 });
+            await _db.SaveChangesAsync();
+            return true;
+        }
+        catch (DbUpdateException)
+        {
+            //Two first-time requests raised on INSERT - retry the guarded increment
+            _db.ChangeTracker.Clear();
+            var retryAffected = await _db.UsageRecords
+                .Where(u => u.UserId == userId && u.Metric == metric && u.Period == period && u.Count < limit)
+                .ExecuteUpdateAsync(s => s
+                    .SetProperty(u => u.Count, u => u.Count + 1)
+                    .SetProperty(u => u.UpdatedAt, DateTime.UtcNow));
+
+            return retryAffected > 0;
+        }
     }
 
     private async Task Increment(string userId, string metric)

@@ -100,7 +100,13 @@ public class ResumeDocumentService
         var doc = await _db.ResumeDocuments.FirstAsync(d => d.Id == id);
         if (dto.Title != null) doc.Title = dto.Title;
         if (dto.Template != null) doc.Template = dto.Template;
-        if (dto.ColorScheme != null) doc.ColorScheme = dto.ColorScheme;
+        if (dto.ColorScheme != null)
+        {
+            var color = dto.ColorScheme.Trim();
+            if (!System.Text.RegularExpressions.Regex.IsMatch(color, @"^#[0-9a-fA-F]{6}$"))
+                throw new BadRequestException("ColorScheme must be a valid 6-digit hex color (e.g. #22c55e)");
+            doc.ColorScheme = color;
+        }
         if (dto.PersonalInfo != null) doc.PersonalInfo = dto.PersonalInfo.DeepClone();
         if (dto.Summary != null) doc.Summary = dto.Summary.DeepClone();
         if (dto.Experience != null) doc.Experience = dto.Experience.DeepClone();
@@ -543,7 +549,7 @@ Return only the improved version as plain text.";
     {
         var doc = await _db.ResumeDocuments.AsNoTracking().FirstOrDefaultAsync(d => d.Id == id);
         if (doc == null) throw new NotFoundException("Resume document not found");
-        if (doc.UserId != null && doc.UserId != userId) throw new ForbiddenException();
+        if (doc.UserId != userId) throw new ForbiddenException();
         return doc;
     }
 

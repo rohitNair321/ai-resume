@@ -19,31 +19,26 @@
     </button>
     }
 
-    <a routerLink="/home" class="nav-bar__brand text-decoration-none">
+    <a routerLink="/home" class="nav-bar__brand text-decoration-none" aria-label="PrepAI home">
       <div class="logo-mark">
         <span class="material-icons">eco</span>
       </div>
-      <span class="logo-name">PrepAI <span class="logo-name--ai">Studio</span></span>
+      <span class="logo-name">PrepAI</span>
     </a>
 
     @if (!config?.appConfiguration?.isMobile && config?.appConfiguration?.type === 'navbar') {
     <ul class="nav-bar__menu-list list-unstyled mb-0 ms-4">
-      @for (item of menuItems(); track item.key || item.label) {
       <li>
-        @if (item.routerLink && item.isHide) {
-        <a [routerLink]="item.routerLink" class="nav-bar__link" routerLinkActive="active">{{ item.label }}</a>
-        } @else if (item.href) {
-        <a [href]="item.href" class="nav-bar__link">{{ item.label }}</a>
-        } @else if (item.action) {
-        <button class="nav-bar__pill-action" (click)="onMenuItemClick(item)">{{ item.label }}</button>
-        }
+        <a routerLink="/home" class="nav-bar__link" routerLinkActive="active" [routerLinkActiveOptions]="{ exact: false }">Core Analysis</a>
       </li>
-      }
+      <li><a routerLink="/interview" class="nav-bar__link" routerLinkActive="active">Mock &amp; Coding</a></li>
+      <li><a routerLink="/resume/builder" class="nav-bar__link" routerLinkActive="active">Resume Builder</a></li>
+      <li><a routerLink="/insights" class="nav-bar__link" routerLinkActive="active">Insights</a></li>
     </ul>
     }
 
     <!-- Auth actions only shown in topbar when navPlacement = 'topbar' -->
-    @if (navPlacement() === 'topbar') {
+    @if (navPlacement() === 'topbar' || config?.appConfiguration?.isMobile) {
     <div class="nav-bar__actions ms-auto">
       <app-notification-bell></app-notification-bell>
 
@@ -68,13 +63,10 @@
         </button>
       }
 
-      @if (config?.appConfiguration?.showUserProfileView && isAuthenticated()) {
+      @if ((config?.appConfiguration?.showUserProfileView || config?.appConfiguration?.isMobile) && isAuthenticated()) {
       <app-profile-menu></app-profile-menu>
       }
     </div>
-    } @else {
-    <!-- Spacer when sidebar handles auth -->
-    <div class="ms-auto"></div>
     }
 
   </div>

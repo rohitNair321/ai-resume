@@ -26,6 +26,7 @@ public class User
     public string? PasswordHash { get; set; }
     public bool IsVerified { get; set; }
     public string Plan { get; set; } = "free";   // free | pro | premium (Phase 11)
+    public bool BillingBypass { get; set; }
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
     public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
 }
@@ -74,6 +75,9 @@ public class QuestionSet
     public string Difficulty { get; set; } = "mixed";
     public int RequestedCount { get; set; }
     public int ActualCount { get; set; }
+    // Question items are stored in JSONB (there is no relational InterviewQuestion table).
+    // The document carries options, correctOptionIndex, selectedOptionIndex, and the future
+    // voiceAudioPath placeholder without a separate column migration.
     public JsonNode Questions { get; set; } = new JsonArray();
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 }
@@ -337,8 +341,16 @@ public class ReviewAttempt
 /// with just an email; signed-in submissions link to the user.</summary>
 public class Feedback
 {
-    public string Id { get; set; } = Guid.NewGuid().ToString();
-    public string? UserId { get; set; }
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public Guid? UserId { get; set; } // Nullable for guest candidates
+    public int ParsingAccuracyRating { get; set; }
+    public int QuestionRelevanceRating { get; set; }
+    public int OverallSatisfaction { get; set; }
+    public string FrictionComments { get; set; } = string.Empty;
+    public string TargetMissingFeatures { get; set; } = string.Empty;
+    public DateTimeOffset? RepliedAt { get; set; }
+    public string? RepliedBy { get; set; } // The identifier of the SUPER_ADMIN or ADMIN who responded
+    public string? ReplyMessage { get; set; }
     public string? Email { get; set; }
     public int Rating { get; set; }                        // 0-5
     public JsonNode Features { get; set; } = new JsonArray();
@@ -346,7 +358,7 @@ public class Feedback
     public string Recommend { get; set; } = "not-sure";    // yes | not-sure | no
     public string? Page { get; set; }
     public string Status { get; set; } = "new";            // new | reviewed | resolved
-    public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+    public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
 }
 
 // ── Billing / usage (Phase 11) ──────────────────────────────────────────────

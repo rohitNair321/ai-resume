@@ -86,7 +86,12 @@ public class ChatSessionService
 
         if (!string.IsNullOrEmpty(data.Title)) session.Title = data.Title;
         if (!string.IsNullOrEmpty(data.JobDescription)) session.JobDescription = data.JobDescription;
-        if (!string.IsNullOrEmpty(data.ResumeId)) session.ResumeId = data.ResumeId;
+        if (!string.IsNullOrEmpty(data.ResumeId))
+        {
+            if (!await _db.Resumes.AnyAsync(r => r.Id == data.ResumeId && r.UserId == userId))
+                throw new ForbiddenException("Resume not found or access denied");
+            session.ResumeId = data.ResumeId;
+        }
         if (data.MatchScore != null) session.MatchScore = data.MatchScore;
         if (!string.IsNullOrEmpty(data.MatchLevel)) session.MatchLevel = data.MatchLevel;
         if (data.MatchedSkills != null) session.MatchedSkills = data.MatchedSkills.DeepClone();
@@ -94,8 +99,23 @@ public class ChatSessionService
         if (data.Questions != null) session.Questions = data.Questions.DeepClone();
         if (!string.IsNullOrEmpty(data.Summary)) session.Summary = data.Summary;
         if (data.Messages != null) session.Messages = data.Messages.DeepClone();
-        if (!string.IsNullOrEmpty(data.RoadmapId)) session.RoadmapId = data.RoadmapId;
-        if (!string.IsNullOrEmpty(data.GapAnalysisId)) session.GapAnalysisId = data.GapAnalysisId;
+        if (!string.IsNullOrEmpty(data.RoadmapId))
+        {
+            if (!await _db.PrepRoadmaps.AnyAsync(r => r.Id == data.RoadmapId && r.UserId == userId))
+                throw new ForbiddenException("Roadmap not found or access denied");
+            session.RoadmapId = data.RoadmapId;
+        }
+        if (!string.IsNullOrEmpty(data.GapAnalysisId))
+        {
+            var gap = await _db.GapAnalyses.AsNoTracking().FirstOrDefaultAsync(g => g.Id == data.GapAnalysisId);
+            var ownsGap = gap != null && (
+                gap.UserId == userId ||
+                (gap.UserId == null && !string.IsNullOrEmpty(gap.ResumeId) &&
+                 await _db.Resumes.AsNoTracking().AnyAsync(r => r.Id == gap.ResumeId && r.UserId == userId)));
+            if (!ownsGap)
+                throw new ForbiddenException("Gap analysis not found or access denied");
+            session.GapAnalysisId = data.GapAnalysisId;
+        }
 
         await _db.SaveChangesAsync();
         return session;

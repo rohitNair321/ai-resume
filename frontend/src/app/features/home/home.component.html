@@ -1,509 +1,268 @@
-<div class="chat-container">
-  <div class="chat-stream" #scrollContainer>
+<main class="home-workspace">
 
-    <!-- ── HERO — shown when no analysis has run ─────────────────────────── -->
-    @if (!isLoading() && !resumeData()) {
-    <div class="hero-intro" @fadeUp>
-      <div class="hero-badge">
-        <span class="material-icons">auto_awesome</span>
-        AI Career Coach
-      </div>
-      <h1 class="hero-title">Land Your Dream Job<br><span class="hero-title--accent">Faster</span></h1>
-      <p class="hero-subtitle">
-        Drop your resume, paste a job description, and get a full analysis — matched skills,
-        interview prep, and growth tips — in under 30 seconds.
-      </p>
-      <div class="hero-steps hero-steps--cards">
-        <div class="hero-step-card">
-          <div class="hero-step-card__num">1</div>
-          <span class="material-icons">upload_file</span>
-          <span class="hero-step-card__label">Upload your resume</span>
-          <span class="hero-step-card__sub">PDF, DOC or DOCX</span>
-        </div>
-        <span class="hero-step-card__arrow material-icons">arrow_forward</span>
-        <div class="hero-step-card">
-          <div class="hero-step-card__num">2</div>
-          <span class="material-icons">manage_search</span>
-          <span class="hero-step-card__label">Paste the job description</span>
-          <span class="hero-step-card__sub">Any role, any level</span>
-        </div>
-        <span class="hero-step-card__arrow material-icons">arrow_forward</span>
-        <div class="hero-step-card">
-          <div class="hero-step-card__num">3</div>
-          <span class="material-icons">psychology</span>
-          <span class="hero-step-card__label">Get your prep plan</span>
-          <span class="hero-step-card__sub">Instant AI analysis</span>
-        </div>
-      </div>
+  <!-- ══════════════════════════════════════════════ CLEAN ENTRY SCREEN ════ -->
+  @if (!isLoading()) {
+  <section class="entry-screen entry-screen--clean" @fadeUp aria-labelledby="home-title">
+    <div class="entry-heading entry-heading--compact">
+      <h1 id="home-title">Analyze your resume for your target role</h1>
+      <p>Upload a PDF resume and paste the job description to get your role fit score, timed assessment, and tailoring
+        suggestions.</p>
     </div>
 
-    <!-- ── Getting Started onboarding (Phase 16.3) — self-hides when done/dismissed ── -->
-    <app-onboarding-checklist></app-onboarding-checklist>
-    }
-
-
-    <!-- ── UPLOAD PREVIEW — shown while pipeline is running / after done ─── -->
-    @if (resumePreviewVisible() && (isLoading() || hasResult())) {
-    <div class="resume-upload-preview msg msg--user" @fadeIn>
-      <div class="resume-preview-card">
-        <span class="material-icons resume-preview-card__icon">picture_as_pdf</span>
-        <div class="resume-preview-card__info">
-          <span class="resume-preview-card__name">{{ resumeData()?.name ?? 'Your resume' }}</span>
-          @if (resumeData()) {
-          <span class="resume-preview-card__parsed">
-            <span class="material-icons">check_circle</span>
-            {{ resumeData()!.skillCount ?? resumeData()!.skills?.length ?? 0 }} skills detected
-          </span>
-          } @else {
-          <span class="resume-preview-card__parsing">Parsing…</span>
-          }
-        </div>
-      </div>
-    </div>
-    }
-
-    <!-- ── HORIZONTAL LOADING STEPPER ────────────────────────────────────── -->
-    @if (isLoading()) {
-    <div class="msg msg--ai" @fadeIn>
-      <div class="pipeline-stepper">
-        @for (step of analysisSteps(); track step.key; let last = $last) {
-        <div class="pipeline-step"
-          [class.pipeline-step--active]="step.status === 'active'"
-          [class.pipeline-step--done]="step.status === 'done'"
-          [class.pipeline-step--failed]="step.status === 'failed'"
-          [class.pipeline-step--last]="last">
-          <div class="pipeline-step__icon">
-            @if (step.status === 'done') { <span class="material-icons">check</span> }
-            @else if (step.status === 'active') { <div class="spinner-ring"></div> }
-            @else if (step.status === 'failed') { <span class="material-icons">error_outline</span> }
-            @else { <span class="material-icons">{{ step.icon }}</span> }
-          </div>
-          <div class="pipeline-step__content">
-            <span class="pipeline-step__label">{{ step.label }}</span>
-            @if (step.status === 'active') {
-            <span class="pipeline-step__sub">Working...</span>
-            } @else if (step.status === 'done') {
-            <span class="pipeline-step__sub pipeline-step__sub--done">Done</span>
-            } @else if (step.status === 'failed') {
-            <span class="pipeline-step__sub pipeline-step__sub--error">Failed</span>
-            }
-          </div>
-        </div>
-        }
-      </div>
-    </div>
-    }
-
-    <!-- ── ERROR ─────────────────────────────────────────────────────────── -->
-    @if (errorMessage()) {
-    <div class="error-banner" @fadeIn>
-      <span class="material-icons">warning_amber</span>
-      {{ errorMessage() }}
-    </div>
-    }
-
-    <!-- ── RESULTS ────────────────────────────────────────────────────────── -->
-    @if (hasResult()) {
-    <div class="results-shell" @fadeUp>
-
-      <!-- Match score summary row -->
-      @if (jobMatch()) {
-      <div class="results-match-bar">
-        <div class="results-match-bar__score" [class.results-match-bar__score--high]="isHighMatch()">
-          <span class="material-icons">{{ isHighMatch() ? 'verified' : 'info' }}</span>
-          <strong>{{ jobMatch()!.matchScore }}% match</strong>
-        </div>
-        @if (jobMatch()!.matchedSkills.length) {
-        <div class="results-match-bar__skills">
-          @for (skill of jobMatch()!.matchedSkills.slice(0, 4); track skill) {
-          <span class="skill-chip skill-chip--matched">{{ skill }}</span>
-          }
-          @if (jobMatch()!.matchedSkills.length > 4) {
-          <span class="skill-chip skill-chip--more">+{{ jobMatch()!.matchedSkills.length - 4 }} more</span>
-          }
-        </div>
-        }
-        @if (resumeData()?.name) {
-        <span class="results-match-bar__name">{{ resumeData()!.name }}</span>
-        }
-      </div>
-      }
-
-      <!-- ── Result panel navigation ─────────────────────────────────────── -->
-      <nav class="results-subnav" aria-label="Analysis tabs">
-        <button class="results-subnav__tab"
-          [class.results-subnav__tab--active]="activePanel() === 'chat'"
-          (click)="sidebarService.setSubNav('chat')">
-          <span class="material-icons">chat_bubble_outline</span>
-          Chat
-        </button>
-
-        @if (questions().length > 0) {
-        <button class="results-subnav__tab"
-          [class.results-subnav__tab--active]="activePanel() === 'questions'"
-          (click)="sidebarService.setSubNav('questions')">
-          <span class="material-icons">quiz</span>
-          Questions
-          <span class="results-subnav__badge">{{ questions().length }}</span>
-        </button>
-        }
-
-        @if (resumeData()?.id) {
-        <button class="results-subnav__tab"
-          [class.results-subnav__tab--active]="activePanel() === 'ats'"
-          (click)="sidebarService.setSubNav('ats')">
-          <span class="material-icons">fact_check</span>
-          ATS Score
-        </button>
-
-        <button class="results-subnav__tab"
-          [class.results-subnav__tab--active]="activePanel() === 'cover-letter'"
-          (click)="sidebarService.setSubNav('cover-letter')">
-          <span class="material-icons">mail_outline</span>
-          Cover Letter
-        </button>
-
-        <button class="results-subnav__tab"
-          [class.results-subnav__tab--active]="activePanel() === 'tailor'"
-          (click)="sidebarService.setSubNav('tailor')">
-          <span class="material-icons">auto_fix_high</span>
-          Tailor Resume
-        </button>
-        }
-
-        @if (gapAnalysis() || isGapLoading()) {
-        <button class="results-subnav__tab"
-          [class.results-subnav__tab--active]="activePanel() === 'gap'"
-          (click)="sidebarService.setSubNav('gap')">
-          <span class="material-icons">analytics</span>
-          Skill Gaps
-        </button>
-        <button class="results-subnav__tab"
-          [class.results-subnav__tab--active]="activePanel() === 'practice'"
-          (click)="sidebarService.setSubNav('practice')">
-          <span class="material-icons">school</span>
-          Practice
-        </button>
-        }
-
-        @if (prepQuestDone() || roadmapData()) {
-        <button class="results-subnav__tab"
-          [class.results-subnav__tab--active]="activePanel() === 'roadmap'"
-          (click)="sidebarService.setSubNav('roadmap')">
-          <span class="material-icons">route</span>
-          Prep Roadmap
-        </button>
-        }
-      </nav>
-
-      <div class="results-panel">
-
-        <!-- ── CHAT PANEL ────────────────────────────────────────────────── -->
-        @if (activePanel() === 'chat') {
-
-        <!-- AI completion bubble -->
-        <div class="msg msg--ai" @fadeUp>
-          <div class="ai-avatar">
-            <span class="material-icons">auto_awesome</span>
-          </div>
-          <div class="ai-completion-bubble">
-            <p class="ai-completion-text">
-              Analysis complete
-              @if (resumeData()?.name) { for <strong>{{ resumeData()!.name }}</strong> }!
-              @if (jobMatch()) {
-                Your resume scored a
-                <strong [class.score-text--high]="isHighMatch()" [class.score-text--low]="!isHighMatch()">{{ jobMatch()!.matchScore }}% match</strong>
-                to this role.
-              }
-              @if (questions().length) {
-                I've crafted <strong>{{ questions().length }} interview questions</strong> tailored just for you.
-              }
-              Check the tabs to explore your results — and feel free to ask me anything! 🎯
-            </p>
-            <div class="ai-suggestions">
-              @for (chip of suggestionChips(); track chip) {
-              <button class="ai-suggestion-chip" (click)="sendSuggestion(chip)">{{ chip }}</button>
-              }
+    <section class="entry-card" aria-label="Resume and job description">
+      <div class="entry-card__fields">
+        <div class="entry-field">
+          <div class="entry-field__heading">
+            <div>
+              <span class="entry-field__eyebrow">Step 1</span>
+              <h2>Upload resume (PDF)</h2>
             </div>
+            <span class="file-limit">PDF · 5 MB max</span>
           </div>
-        </div>
 
-        <!-- Chat messages -->
-        @for (chatMsg of chatMessages(); track chatMsg.id) {
-        <div class="msg" [class.msg--user]="chatMsg.role === 'user'" [class.msg--ai]="chatMsg.role === 'ai'" @fadeUp>
-          @if (chatMsg.role === 'ai') {
-          <div class="ai-avatar ai-avatar--sm">
-            <span class="material-icons">auto_awesome</span>
-          </div>
-          }
-          <div class="chat-bubble" [class.chat-bubble--user]="chatMsg.role === 'user'" [class.chat-bubble--ai]="chatMsg.role === 'ai'">
-            @if (chatMsg.loading) {
-            <div class="typing-dots">
-              <span></span><span></span><span></span>
-            </div>
+          <button class="upload-zone" type="button" [class.upload-zone--dragging]="isDragOver()"
+            [class.upload-zone--selected]="!!selectedFile()" (click)="triggerFileInput()"
+            (dragover)="onDragOver($event)" (dragleave)="onDragLeave()" (drop)="onDrop($event)" [disabled]="isLoading()"
+            aria-label="Choose or drop a PDF resume">
+            <span class="upload-zone__icon material-icons" aria-hidden="true">{{ selectedFile() ? 'task' : 'upload_file'
+              }}</span>
+            @if (selectedFile()) {
+            <span class="upload-zone__title">{{ selectedFile()!.name }}</span>
+            <span class="file-status"><span class="material-icons" aria-hidden="true">check_circle</span> Ready to
+              analyze</span>
             } @else {
-            {{ chatMsg.text }}
+            <span class="upload-zone__title">Drop your PDF resume here</span>
+            <span class="upload-zone__hint">or <span class="upload-zone__browse">browse files</span></span>
+            <span class="upload-zone__formats">PDF format</span>
             }
-          </div>
-        </div>
-        }
-
-        <!-- Prep roadmap CTA card -->
-        @if (!prepQuestDone()) {
-        <div class="prep-cta-card" @fadeUp>
-          <div class="prep-cta-card__icon">
-            <span class="material-icons">route</span>
-          </div>
-          <div class="prep-cta-card__body">
-            <strong>Plan my interview prep</strong>
-            <p>Get a personalised 4-week study roadmap based on your skill gaps and goals.</p>
-          </div>
-
-          @if (!prepQuestActive()) {
-          <button class="prep-cta-card__btn" (click)="startPrepQuestionnaire()">
-            Start <span class="material-icons">arrow_forward</span>
           </button>
-          } @else {
-
-          <!-- Inline questionnaire -->
-          <div class="prep-quest" @fadeUp>
-            <!-- Step 1: Target company/role -->
-            @if (prepQuestStep() === 1) {
-            <div class="prep-quest__step">
-              <label class="prep-quest__label">What company/role are you targeting?</label>
-              <input
-                class="prep-quest__input"
-                type="text"
-                placeholder="e.g. Senior SWE at Google"
-                [ngModel]="prepTargetCompany()"
-                (ngModelChange)="prepTargetCompany.set($event)" />
-            </div>
-            }
-
-            <!-- Step 2: DSA rating -->
-            @if (prepQuestStep() === 2) {
-            <div class="prep-quest__step">
-              <label class="prep-quest__label">Rate your DSA skills</label>
-              <div class="prep-quest__levels">
-                @for (lvl of [1, 2, 3, 4, 5]; track lvl) {
-                <button
-                  class="prep-quest__level-btn"
-                  [class.prep-quest__level-btn--active]="prepDsaLevel() === lvl"
-                  (click)="setPrepDsaLevel(lvl)">
-                  {{ lvl }}
-                </button>
-                }
-              </div>
-              <span class="prep-quest__level-label">{{ dsaLevelLabel(prepDsaLevel()) }}</span>
-            </div>
-            }
-
-            <!-- Step 3: System Design rating -->
-            @if (prepQuestStep() === 3) {
-            <div class="prep-quest__step">
-              <label class="prep-quest__label">Rate your System Design skills</label>
-              <div class="prep-quest__levels">
-                @for (lvl of [1, 2, 3, 4, 5]; track lvl) {
-                <button
-                  class="prep-quest__level-btn"
-                  [class.prep-quest__level-btn--active]="prepSdLevel() === lvl"
-                  (click)="setPrepSdLevel(lvl)">
-                  {{ lvl }}
-                </button>
-                }
-              </div>
-              <span class="prep-quest__level-label">{{ dsaLevelLabel(prepSdLevel()) }}</span>
-            </div>
-            }
-
-            <button class="prep-quest__next-btn" (click)="prepQuestNext()">
-              @if (prepQuestStep() < 3) { Next <span class="material-icons">arrow_forward</span> }
-              @else { Build my roadmap <span class="material-icons">route</span> }
-            </button>
-          </div>
-
-          }<!-- end prepQuestActive -->
-        </div>
-        }
-
-        }<!-- end chat tab -->
-
-        @if (activePanel() === 'questions' && questions().length > 0) {
-        <app-interview-section
-          [questions]="questions()"
-          [isGuest]="isGuest()"
-          (authGateRequested)="showAuthGate.set(true)" />
-
-        @if (!isGuest() && resumeData()?.id) {
-        <div class="mock-interview-cta">
-          <button class="mock-interview-btn"
-            (click)="router.navigate(['/interview'], { queryParams: { resumeId: resumeData()!.id, jd: lastJobDescription() } })">
-            <span class="material-icons">play_circle</span>
-            Practice these questions in a timed mock interview
+          @if (selectedFile()) {
+          <button class="remove-file" type="button" (click)="removeFile()">
+            <span class="material-icons" aria-hidden="true">close</span> Remove file
           </button>
-        </div>
-        }
-        }
-        @if (activePanel() === 'ats') {
-        <app-ats-breakdown [resumeId]="resumeData()?.id ?? null" />
-        }
-        @if (activePanel() === 'cover-letter') {
-        <app-cover-letter
-          [resumeId]="resumeData()?.id ?? null"
-          [jobDescription]="lastJobDescription()" />
-        }
-        @if (activePanel() === 'tailor') {
-        <app-resume-tailor
-          [resumeId]="resumeData()?.id ?? null"
-          [jobDescription]="lastJobDescription()" />
-        }
-        @if (activePanel() === 'roadmap') {
-          @if (isGeneratingRoadmap()) {
-          <div class="roadmap-generating" @fadeUp>
-            <div class="roadmap-generating__spinner">
-              <div class="spinner-ring"></div>
-            </div>
-            <p class="roadmap-generating__text">Building your personalised roadmap…</p>
-            <p class="roadmap-generating__sub">This usually takes 20–30 seconds</p>
-          </div>
-          } @else if (roadmapData()) {
-          <app-prep-roadmap
-            [roadmap]="roadmapData()"
-            [isAuthenticated]="!isGuest()" />
-          } @else {
-          <div class="roadmap-empty" @fadeIn>
-            <span class="material-icons">route</span>
-            <p>Complete the questionnaire in the Chat tab to generate your roadmap.</p>
-          </div>
           }
-        }
+        </div>
 
-        <!-- ── SKILL GAPS PANEL (Phase 8) ──────────────────────────────────── -->
-        @if (activePanel() === 'gap') {
-        <app-gap-analysis
-          [gapAnalysis]="gapAnalysis()"
-          [isLoading]="isGapLoading()"
-          (startPractice)="sidebarService.setSubNav('practice')" />
-        }
-
-        <!-- ── GAP PRACTICE PANEL (Phase 8) ────────────────────────────────── -->
-        @if (activePanel() === 'practice') {
-        <app-gap-practice
-          [gapAnalysis]="gapAnalysis()"
-          (practiceComplete)="onPracticeComplete($event)" />
-        }
+        <div class="entry-field entry-field--jd">
+          <div class="entry-field__heading">
+            <div>
+              <span class="entry-field__eyebrow">Step 2</span>
+              <h2>Paste job description</h2>
+            </div>
+            <span class="optional-label">Required</span>
+          </div>
+          <label class="visually-hidden" for="target-job-description">Paste the target Job Description here</label>
+          <textarea id="target-job-description" class="jd-input" [ngModel]="inputText()"
+            (ngModelChange)="inputText.set($event)"
+            placeholder="Paste the role responsibilities and required skills here..." rows="9"
+            [disabled]="isLoading()"></textarea>
+        </div>
       </div>
 
-      <!-- Open in Builder CTA -->
-      @if (resumeData()?.id) {
-      <div class="builder-cta" @fadeUp>
-        <span class="material-icons">edit_document</span>
-        <div class="builder-cta__text">
-          <strong>Edit your resume</strong>
-          <p>Open in the builder to customise sections, pick a template, and export.</p>
-        </div>
-        <a [routerLink]="['/resume/builder']"
-           [queryParams]="{ importFrom: resumeData()!.id }"
-           class="btn-builder-cta">
-          Open Builder →
-        </a>
+      @if (errorMessage()) {
+      <div class="workspace-error" role="alert">
+        <span class="material-icons" aria-hidden="true">error_outline</span>{{ errorMessage() }}
       </div>
       }
 
-    </div>
+      <div class="entry-card__action">
+        <p><span class="material-icons" aria-hidden="true">lock</span> Your resume stays private</p>
+        <button class="generate-button" type="button" (click)="runAnalysis()" [disabled]="!canSubmit()">
+          Analyze &amp; Prepare <span class="material-icons" aria-hidden="true">arrow_forward</span>
+        </button>
+      </div>
+    </section>
+
+    <!-- ── Compact Recent Analyses (Signed-in Users) ─────────────────────── -->
+    @if (isAuthenticated() && recentSessions().length > 0) {
+    <section class="recent-strip" aria-label="Recent resume analyses">
+      <div class="recent-strip__head">
+        <h2>Recent analyses</h2>
+        <span>Click any report to continue where you left off</span>
+      </div>
+      <div class="recent-strip__grid">
+        @for (session of recentSessions(); track session.id) {
+        <div class="recent-card" role="button" tabindex="0" (click)="openRecentSession(session)"
+          (keydown.enter)="openRecentSession(session)">
+          <div class="recent-card__top">
+            <span class="material-icons" aria-hidden="true">description</span>
+            <div class="recent-card__top-right">
+              @if (session.matchScore != null) {
+              <span class="recent-card__score" [class.recent-card__score--high]="session.matchScore >= 70">
+                {{ session.matchScore }}% fit
+              </span>
+              }
+              <button type="button" class="recent-card__delete" (click)="deleteRecentSession(session, $event)"
+                title="Delete analysis" aria-label="Delete analysis">
+                <span class="material-icons" aria-hidden="true">delete_outline</span>
+              </button>
+            </div>
+          </div>
+          <strong class="recent-card__title">{{ session.title }}</strong>
+          <span class="recent-card__meta">Open report →</span>
+        </div>
+        }
+      </div>
+    </section>
     }
 
-  </div><!-- end .chat-stream -->
+    <!-- ── Subtle On-Demand Sample Preview Toggle ────────────────────────── -->
+    <div class="sample-toggle-row">
+      <button type="button" class="sample-toggle-btn" (click)="toggleSamplePreview()">
+        <span class="material-icons" aria-hidden="true">{{ showSamplePreview() ? 'expand_less' : 'play_circle_outline'
+          }}</span>
+        {{ showSamplePreview() ? 'Hide sample preview' : 'New here? Try a quick sample preview' }}
+      </button>
+    </div>
 
-  <!-- ── COMPOSER ── fixed at bottom, dual mode ─────────────────────────── -->
-  <div class="composer">
-    <div class="composer__inner container-max">
+    @if (showSamplePreview()) {
+    <section class="sandbox-container sandbox-container--compact" @fadeUp aria-labelledby="sandbox-title">
+      <div class="sandbox-samples" role="group" aria-label="Choose a sample role">
+        @for (sample of demoSamples; track sample.role; let i = $index) {
+        <button type="button" class="sandbox-sample" [class.sandbox-sample--active]="selectedDemoIndex() === i"
+          (click)="selectDemoSample(i)" [disabled]="demoRunning()">
+          <span class="material-icons" aria-hidden="true">{{ i === 0 ? 'dns' : 'web' }}</span>
+          <span><strong>{{ sample.role }}</strong><small>{{ sample.stack }}</small></span>
+        </button>
+        }
+      </div>
 
-      @if (errorMessage() && !isLoading()) {
-      <p class="composer__error">
-        <span class="material-icons">info</span>{{ errorMessage() }}
-      </p>
+      @if (!demoRunning() && !demoComplete()) {
+      <div class="sandbox-launch-row">
+        <span><span class="material-icons" aria-hidden="true">bolt</span> Local 3-second preview — no files
+          uploaded</span>
+        <button class="sandbox-launch" type="button" (click)="runDemo()">Run Sample Preview</button>
+      </div>
       }
 
-      <div class="composer__box"
-        [class.composer__box--drag]="isDragOver() && !hasResult()"
-        (dragover)="!hasResult() && onDragOver($event)"
-        (dragleave)="onDragLeave()"
-        (drop)="!hasResult() && onDrop($event)">
-
-        <!-- Drop hint: analysis mode only -->
-        @if (!selectedFile() && !isLoading() && !hasResult()) {
-        <div class="composer__drop-hint">
-          <span class="material-icons">upload_file</span>
-          <span>Drop your resume here, or click <strong>attach</strong></span>
-        </div>
-        }
-
-        <!-- File chip: analysis mode only -->
-        @if (selectedFile() && !hasResult()) {
-        <div class="composer__file-chip">
-          <span class="material-icons">description</span>
-          <span class="composer__file-chip-name">{{ selectedFile()?.name }}</span>
-          @if (!isLoading()) {
-          <button (click)="removeFile()" aria-label="Remove">
-            <span class="material-icons">close</span>
-          </button>
+      @if (demoRunning()) {
+      <div class="sandbox-progress" aria-live="polite">
+        <div class="sandbox-progress__steps">
+          @for (step of demoSteps; track step; let i = $index) {
+          <div class="sandbox-progress__step" [class.sandbox-progress__step--done]="i < demoStep()"
+            [class.sandbox-progress__step--active]="i === demoStep()">
+            <span>@if (i < demoStep()) { <span class="material-icons">check</span> } @else if (i === demoStep()) { <span
+              class="sandbox-mini-loader"></span> } @else { {{ i + 1 }} }</span>
+            <strong>{{ step }}</strong>
+          </div>
           }
         </div>
-        }
+      </div>
+      }
 
-        <div class="composer__input-row">
-          <!-- Attach button: analysis mode only -->
-          @if (!hasResult()) {
-          <button class="icon-btn" type="button" (click)="fileInput.click()" [disabled]="isLoading()"
-            aria-label="Attach resume" [class.icon-btn--has-file]="!!selectedFile()">
-            <span class="material-icons">attach_file</span>
-          </button>
+      @if (demoComplete()) {
+      <div class="sandbox-workbench" @fadeUp>
+        <div class="sandbox-workbench__header">
+          <div><span class="sandbox-live-dot"></span><span>Sample Preview</span></div>
+          <button type="button" class="sandbox-reset" (click)="demoComplete.set(false)">Reset</button>
+        </div>
+        <div class="sandbox-question-grid">
+          @for (question of demoQuestions; track $index; let i = $index) {
+          <article class="sandbox-question">
+            <div class="sandbox-question__top"><span>QUESTION 0{{ i + 1 }}</span><span class="sandbox-difficulty">{{ i
+                === 0 ? 'Medium' : 'Hard' }}</span></div>
+            <h3>{{ question.prompt }}</h3>
+            <fieldset class="sandbox-options">
+              <legend class="visually-hidden">Choose the strongest response</legend>
+              @for (option of question.options; track $index; let optionIndex = $index) {
+              <label class="sandbox-option" [class.sandbox-option--selected]="demoAnswers()[i] === optionIndex"
+                [class.sandbox-option--correct]="demoAnswers()[i] === optionIndex && optionIndex === question.correct"
+                [class.sandbox-option--incorrect]="demoAnswers()[i] === optionIndex && optionIndex !== question.correct">
+                <input type="radio" [name]="'demo-question-' + i" [checked]="demoAnswers()[i] === optionIndex"
+                  (change)="selectDemoAnswer(i, optionIndex)">
+                <span class="sandbox-option__radio"></span>
+                <span>{{ option }}</span>
+              </label>
+              }
+            </fieldset>
+          </article>
           }
+        </div>
+      </div>
+      }
+    </section>
+    }
+  </section>
+  }
 
-          <textarea #composerTextarea
-            [ngModel]="inputText()"
-            (ngModelChange)="inputText.set($event)"
-            [placeholder]="hasResult() ? 'Ask me anything about your resume…' : 'What role are you targeting? (e.g. Product Manager at a fintech startup)'"
-            (keydown)="onKeydown($event)"
-            (input)="onTextareaInput($event)"
-            rows="1"
-            [disabled]="isLoading()">
-          </textarea>
+  <!-- ══════════════════════════════════ STREAMLINED 1-CARD 5-STAGE LOADER ─ -->
+  @if (isLoading()) {
+  <section class="pipeline-screen" @fadeIn aria-labelledby="pipeline-title">
 
-          <button class="send-btn"
-            [class.send-btn--active]="hasResult() ? canSendChat() : canSubmit()"
-            (click)="hasResult() ? sendChatMessage() : runAnalysis()"
-            [disabled]="hasResult() ? !canSendChat() : !canSubmit()"
-            [attr.aria-label]="hasResult() ? 'Send message' : 'Run analysis'">
-            @if (isLoading() || isChatting()) { <div class="spinner-sm"></div> }
-            @else { <span class="material-icons">arrow_upward</span> }
-          </button>
+    <!-- Single Cohesive Progress Card -->
+    <div class="pipeline-hero pipeline-hero--unified">
+      <div class="pipeline-hero__main">
+        <div class="pipeline-hero__spinner" aria-hidden="true">
+          <span class="hero-ring hero-ring--outer"></span>
+          <span class="hero-ring hero-ring--inner"></span>
+          <span class="material-icons hero-ring__icon">{{ activeStage().icon }}</span>
+        </div>
+
+        <div class="pipeline-hero__body">
+          <div class="pipeline-hero__meta">
+            <span class="eyebrow"><span class="live-indicator"></span> Live analysis · {{ formattedElapsed() }}</span>
+            <span class="pipeline-hero__pct">{{ pipelineProgressPct() }}%</span>
+          </div>
+          <h1 id="pipeline-title">{{ activeStage().label }}</h1>
+          <p class="pipeline-hero__detail">{{ activeStage().activeDetail }}</p>
+
+          <div class="pipeline-progressbar" role="progressbar" [attr.aria-valuenow]="pipelineProgressPct()"
+            aria-valuemin="0" aria-valuemax="100">
+            <div class="pipeline-progressbar__fill" [style.width.%]="pipelineProgressPct()"></div>
+          </div>
+
+          <div class="pipeline-context pipeline-context--left">
+            <span class="context-badge"><span class="material-icons" aria-hidden="true">description</span>{{
+              activeFileName() || 'Your resume' }}</span>
+            <span class="context-badge context-badge--role"><span class="material-icons"
+                aria-hidden="true">work_outline</span>{{ targetRole() }}</span>
+          </div>
         </div>
       </div>
 
-      <p class="composer__hint">
-        @if (hasResult()) {
-        <span class="material-icons">chat</span>
-        Chat powered by llama3 · AI can make mistakes
-        } @else {
-        <span class="material-icons">lock</span>
-        Your data stays private · AI can make mistakes — verify important info
+      <!-- Compact Inline 5-Step Rail (Inside Same Card) -->
+      <ol class="pipeline-rail" aria-label="Analysis stages">
+        @for (step of analysisSteps(); track step.key; let index = $index) {
+        <li class="pipeline-rail__step" [class.pipeline-rail__step--active]="step.status === 'active'"
+          [class.pipeline-rail__step--done]="step.status === 'done'"
+          [class.pipeline-rail__step--failed]="step.status === 'failed'">
+          <span class="pipeline-rail__dot">
+            @if (step.status === 'done') { <span class="material-icons" aria-hidden="true">check</span> }
+            @else if (step.status === 'failed') { <span class="material-icons" aria-hidden="true">priority_high</span> }
+            @else { {{ index + 1 }} }
+          </span>
+          <span class="pipeline-rail__label">{{ step.label }}</span>
+        </li>
         }
-      </p>
+      </ol>
+
+      <!-- Collapsible Activity Details (Hidden by Default) -->
+      @if (pipelineLogs().length > 0) {
+      <details class="pipeline-log-toggle">
+        <summary>
+          <span class="material-icons" aria-hidden="true">terminal</span>
+          View activity log ({{ pipelineLogs().length }})
+        </summary>
+        <div class="pipeline-log__body" role="log" aria-live="polite" aria-relevant="additions text">
+          @for (entry of pipelineLogs(); track entry.id) {
+          <p class="pipeline-log__entry" [class.pipeline-log__entry--error]="entry.tone === 'error'">
+            <time>{{ entry.time }}</time><span class="pipeline-log__bullet" aria-hidden="true">›</span>{{ entry.message
+            }}
+          </p>
+          }
+        </div>
+      </details>
+      }
     </div>
+  </section>
+  }
 
-    <input type="file" #fileInput hidden (change)="onFileSelected($event)" accept=".pdf,.doc,.docx">
-  </div>
-</div>
-
-<!-- Auth gate modal — opens when a guest clicks a locked question -->
-<app-auth-gate
-  [visible]="showAuthGate()"
-  [totalQuestions]="questions().length"
-  (closed)="showAuthGate.set(false)" />
-
-<!-- Feedback modal — appears 5 min after analysis for authenticated users -->
-<app-feedback-modal
-  [visible]="showFeedback()"
-  (closed)="showFeedback.set(false)" />
+  <input type="file" #fileInput id="resume-upload" hidden (change)="onFileSelected($event)"
+    accept=".pdf,application/pdf">
+    
+  @if (confirmDeleteSession()) {
+  <app-confirm-modal title="Delete analysis?" [message]="confirmDeleteMessage()" confirmLabel="Delete"
+    cancelLabel="Keep it" variant="danger" (confirmed)="confirmSessionDelete()" (cancelled)="cancelSessionDelete()">
+  </app-confirm-modal>
+  }
+</main>

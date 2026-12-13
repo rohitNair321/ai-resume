@@ -1,5 +1,6 @@
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
+using Microsoft.EntityFrameworkCore;
 using ResumeAnalyzer.Api.Common;
 using ResumeAnalyzer.Api.Config;
 using ResumeAnalyzer.Api.Core;
@@ -145,6 +146,17 @@ Return ONLY this JSON object (no markdown fences, no extra text):
         };
     }
 
+    public async Task<Resume> GetParsedResume(string resumeId, string? userId, string? sessionId)
+    {
+        var resume = await _db.Resumes.AsNoTracking().FirstOrDefaultAsync(candidate => candidate.Id == resumeId);
+        if (resume == null) throw new NotFoundException("Resume not found");
+
+        var belongsToUser = !string.IsNullOrWhiteSpace(userId) && resume.UserId == userId;
+        var belongsToSession = !string.IsNullOrWhiteSpace(sessionId) && resume.SessionId == sessionId;
+        if (!belongsToUser && !belongsToSession) throw new ForbiddenException("Access denied");
+        return resume;
+    }
+
     // ── Sanitize raw text before passing to Ollama ────────────────────────────
     // Strips common prompt-injection patterns so a malicious resume cannot
     // hijack the LLM's output.
@@ -165,6 +177,30 @@ Return ONLY this JSON object (no markdown fences, no extra text):
         // Null bytes / control characters
         text = Regex.Replace(text, @"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]", "");
         return text;
+    }
+
+    public async Task<object> GetUserResumes(string userId)
+    {
+        var rows = await _db.Resumes.AsNoTracking()
+            .Where(r => r.UserId == userId)
+            .OrderByDescending(r => r.CreatedAt)
+            .Take(20)
+            .ToListAsync();
+
+        return rows.Select(r =>
+        {
+            var skills = JsonUtil.StringList(r.Skills);
+            return new
+            {
+                id = r.Id,
+                fileName = r.FileName,
+                name = r.Name,
+                seniorityLevel = r.SeniorityLevel,
+                skills = skills.Take(8).ToList(),
+                skillCount = skills.Count,
+                createdAt = r.CreatedAt,
+            };
+        }).ToList();
     }
 
     // ── Native PDF extraction ─────────────────────────────────────────────────

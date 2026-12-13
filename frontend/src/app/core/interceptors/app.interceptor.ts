@@ -111,9 +111,8 @@ export const authInterceptor: HttpInterceptorFn = (req, next) => {
           // Plan limit / feature gate — open the upgrade modal instead of a toast.
           if (err.error?.upgrade) {
             billing.openUpgrade(err.error?.metric ?? null);
-          } else {
-            alert.showAlert(message, 'warning');
           }
+          alert.showAlert('This action is not available on your current plan. You can continue using Core Analysis and Tailored Resumes.', 'warning');
           break;
         case 403:
           alert.showAlert(message || 'Unauthorized access denied.', 'warning');

@@ -1,10 +1,9 @@
 import { Routes } from '@angular/router';
 import { MainLayoutComponent } from './layouts/main-layout/main-layout.component';
 import { AuthLayoutComponent } from './layouts/auth-layout/auth-layout.component';
-import { tokenGuard } from './core/app-gards/token.guard';
-import { superAdminGuard } from './core/app-gards/super-admin.guard';
+import { adminGuard } from './core/app-gards/admin.guard';
+import { featureFlagGuard } from './core/app-gards/feature-flag.guard';
 import { PageNotFoundComponent } from './layouts/page-not-found/page-not-found.component';
-import { canDeactivateGuard } from './core/app-gards/can-deactivate.guard';
 
 export const routes: Routes = [
   // Main application routes - accessible to everyone (guest + authenticated)
@@ -24,9 +23,14 @@ export const routes: Routes = [
           import('./features/home/home.component').then(m => m.HomeComponent),
       },
       {
-        path: 'profile',
+        path: 'analysis/:id',
         loadComponent: () =>
-          import('./features/profile/profile.component').then(m => m.ProfileComponent),
+          import('./features/analysis-report/analysis-report.component').then(m => m.AnalysisReportComponent),
+      },
+      {
+        path: 'profile',
+        pathMatch: 'full',
+        redirectTo: 'settings',
       },
       {
         path: 'settings',
@@ -35,6 +39,7 @@ export const routes: Routes = [
       },
       {
         path: 'pricing',
+        canActivate: [featureFlagGuard('pricing')],
         loadComponent: () => import('./features/pricing/pricing.component'),
       },
       {
@@ -44,8 +49,8 @@ export const routes: Routes = [
       },
       {
         path: 'insights',
-        pathMatch: 'full',
-        redirectTo: 'home',
+        loadComponent: () =>
+          import('./features/insights/insights.component').then(m => m.InsightsComponent),
       },
       {
         path: 'compare',
@@ -55,17 +60,23 @@ export const routes: Routes = [
       {
         path: 'review',
         pathMatch: 'full',
-        redirectTo: 'home',
+        redirectTo: 'insights',
+      },
+      {
+        path: 'prep-plan',
+        canActivate: [featureFlagGuard('prep-plan')],
+        loadComponent: () =>
+          import('./features/prep-pack/prep-pack.component').then(m => m.PrepPackComponent),
       },
       {
         path: 'prep-pack',
         pathMatch: 'full',
-        redirectTo: 'home',
+        redirectTo: 'prep-plan',
       },
       {
         path: 'interview',
-        pathMatch: 'full',
-        redirectTo: 'home',
+        loadComponent: () =>
+          import('./features/mock-interview/mock-interview.component').then(m => m.MockInterviewComponent),
       },
       {
         path: 'jobs',
@@ -125,7 +136,7 @@ export const routes: Routes = [
   // Admin-only route - requires SUPER_ADMIN role
   {
     path: 'admin',
-    canActivate: [superAdminGuard],
+    canActivate: [adminGuard],
     loadComponent: () =>
       import('./features/admin/admin.component').then(m => m.AdminComponent),
   },

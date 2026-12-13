@@ -103,12 +103,13 @@ namespace ResumeAnalyzer.Api.Migrations
 
             modelBuilder.Entity("ResumeAnalyzer.Api.Data.Feedback", b =>
                 {
-                    b.Property<string>("Id")
-                        .HasColumnType("text")
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
                         .HasColumnName("id");
 
-                    b.Property<DateTime>("CreatedAt")
-                        .HasColumnType("timestamp without time zone")
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
 
                     b.Property<string>("Email")
@@ -120,9 +121,26 @@ namespace ResumeAnalyzer.Api.Migrations
                         .HasColumnType("jsonb")
                         .HasColumnName("features");
 
+                    b.Property<string>("FrictionComments")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("friction_comments");
+
+                    b.Property<int>("OverallSatisfaction")
+                        .HasColumnType("integer")
+                        .HasColumnName("overall_satisfaction");
+
                     b.Property<string>("Page")
                         .HasColumnType("text")
                         .HasColumnName("page");
+
+                    b.Property<int>("ParsingAccuracyRating")
+                        .HasColumnType("integer")
+                        .HasColumnName("parsing_accuracy_rating");
+
+                    b.Property<int>("QuestionRelevanceRating")
+                        .HasColumnType("integer")
+                        .HasColumnName("question_relevance_rating");
 
                     b.Property<int>("Rating")
                         .HasColumnType("integer")
@@ -132,6 +150,18 @@ namespace ResumeAnalyzer.Api.Migrations
                         .IsRequired()
                         .HasColumnType("text")
                         .HasColumnName("recommend");
+
+                    b.Property<DateTimeOffset?>("RepliedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("replied_at");
+
+                    b.Property<string>("RepliedBy")
+                        .HasColumnType("text")
+                        .HasColumnName("replied_by");
+
+                    b.Property<string>("ReplyMessage")
+                        .HasColumnType("text")
+                        .HasColumnName("reply_message");
 
                     b.Property<string>("Status")
                         .IsRequired()
@@ -143,8 +173,13 @@ namespace ResumeAnalyzer.Api.Migrations
                         .HasColumnType("text")
                         .HasColumnName("suggestions");
 
-                    b.Property<string>("UserId")
+                    b.Property<string>("TargetMissingFeatures")
+                        .IsRequired()
                         .HasColumnType("text")
+                        .HasColumnName("target_missing_features");
+
+                    b.Property<Guid?>("UserId")
+                        .HasColumnType("uuid")
                         .HasColumnName("user_id");
 
                     b.HasKey("Id")
@@ -1295,6 +1330,10 @@ namespace ResumeAnalyzer.Api.Migrations
                     b.Property<string>("AvatarUrl")
                         .HasColumnType("text")
                         .HasColumnName("avatar_url");
+
+                    b.Property<bool>("BillingBypass")
+                        .HasColumnType("boolean")
+                        .HasColumnName("billing_bypass");
 
                     b.Property<string>("Bio")
                         .HasColumnType("text")

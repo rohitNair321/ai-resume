@@ -222,6 +222,7 @@ public class AuthController : ControllerBase
     // ── Reset password ───────────────────────────────────────────────────────
 
     [HttpPost("reset-password")]
+    [EnableRateLimiting("auth")]
     public async Task<IActionResult> ResetPassword([FromBody] ResetPasswordDto dto)
     {
         await _authService.ResetPassword(dto.Email, dto.Code, dto.Password);

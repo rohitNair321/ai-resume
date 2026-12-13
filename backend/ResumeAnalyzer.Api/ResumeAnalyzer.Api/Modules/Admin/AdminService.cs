@@ -1,6 +1,10 @@
 using Microsoft.EntityFrameworkCore;
 using ResumeAnalyzer.Api.Common;
+using ResumeAnalyzer.Api.Config;
 using ResumeAnalyzer.Api.Data;
+using ResumeAnalyzer.Api.Core.Email;
+using System.Net;
+using System.Security.Cryptography;
 
 namespace ResumeAnalyzer.Api.Modules.Admin;
 
@@ -11,13 +15,22 @@ namespace ResumeAnalyzer.Api.Modules.Admin;
 public class AdminService
 {
     private readonly AppDbContext _db;
+    private readonly IEmailSender _emailSender;
+    private readonly ILogger<AdminService> _logger;
 
-    public AdminService(AppDbContext db) => _db = db;
+    public AdminService(AppDbContext db, IEmailSender emailSender, ILogger<AdminService> logger)
+    {
+        _db = db;
+        _emailSender = emailSender;
+        _logger = logger;
+    }
 
     // ── User list ─────────────────────────────────────────────────────────────
 
     public async Task<object> GetUsers(int page = 1, int limit = 50, string? search = null)
     {
+        page = Math.Max(1, page);
+        limit = Math.Clamp(limit, 1, 200);
         var query = _db.Users.AsNoTracking();
         if (!string.IsNullOrEmpty(search))
         {
@@ -35,7 +48,7 @@ public class AdminService
             .Select(u => new
             {
                 u.Id, u.Email, u.Name, u.DisplayName, u.AvatarUrl,
-                u.Role, u.Provider, u.IsVerified, u.CreatedAt,
+                u.Role, u.Provider, u.IsVerified, u.CreatedAt, u.Plan, u.BillingBypass,
             })
             .ToListAsync();
 
@@ -57,6 +70,11 @@ public class AdminService
             .Select(g => new { UserId = g.Key, Last = g.Max(c => c.UpdatedAt) })
             .ToDictionaryAsync(x => x.UserId, x => x.Last);
 
+        var currentPeriod = DateTime.UtcNow.ToString("yyyy-MM");
+        var analysisUsage = await _db.UsageRecords.AsNoTracking()
+            .Where(u => userIds.Contains(u.UserId) && u.Metric == UsageMetrics.ResumeAnalysis && u.Period == currentPeriod)
+            .ToDictionaryAsync(u => u.UserId, u => u.Count);
+
         return new
         {
             total,
@@ -76,6 +94,10 @@ public class AdminService
                     displayName = u.DisplayName,
                     avatarUrl = u.AvatarUrl,
                     role = u.Role,
+                    plan = u.Plan,
+                    billingBypass = u.BillingBypass,
+                    monthlyResumeUsage = analysisUsage.GetValueOrDefault(u.Id),
+                    monthlyResumeLimit = PlanLimits.For(u.Plan).AnalysesPerMonth,
                     provider = u.Provider,
                     isVerified = u.IsVerified,
                     createdAt = u.CreatedAt,
@@ -105,7 +127,7 @@ public class AdminService
             .Select(u => new
             {
                 u.Id, u.Email, u.Name, u.DisplayName, u.AvatarUrl,
-                u.Role, u.Provider, u.IsVerified, u.CreatedAt, u.Plan,
+                u.Role, u.Provider, u.IsVerified, u.CreatedAt, u.Plan, u.BillingBypass,
             })
             .FirstOrDefaultAsync();
 
@@ -122,7 +144,8 @@ public class AdminService
         var reviewCount = await _db.ReviewAttempts.CountAsync(r => r.UserId == userId);
         var jobTrackerCount = await _db.JobTrackers.CountAsync(t => t.UserId == userId);
         var appliedCount = await _db.JobTrackers.CountAsync(t => t.UserId == userId && t.Status != "Saved");
-        var feedbackCount = await _db.Feedbacks.CountAsync(f => f.UserId == userId);
+        var feedbackUserId = Guid.Parse(userId);
+        var feedbackCount = await _db.Feedbacks.CountAsync(f => f.UserId == feedbackUserId);
 
         // Which sections has this user actually engaged with?
         var sectionsUsed = new List<string>();
@@ -156,6 +179,7 @@ public class AdminService
             avatarUrl = user.AvatarUrl,
             role = user.Role,
             plan = user.Plan,
+            billingBypass = user.BillingBypass,
             provider = user.Provider,
             isVerified = user.IsVerified,
             createdAt = user.CreatedAt,
@@ -192,10 +216,12 @@ public class AdminService
         var totalUsers = await _db.Users.CountAsync();
         var activeWeek = await _db.ChatSessions.Where(c => c.UpdatedAt >= week7)
             .Select(c => c.UserId).Distinct().CountAsync();
+        var activeSessions = await _db.ChatSessions.CountAsync(c => c.UpdatedAt >= week7);
         var activeMonth = await _db.ChatSessions.Where(c => c.UpdatedAt >= month30)
             .Select(c => c.UserId).Distinct().CountAsync();
         var totalResumes = await _db.Resumes.CountAsync();
         var totalQuestions = await _db.QuestionSets.CountAsync();
+        var totalQuestionsGenerated = await _db.QuestionSets.SumAsync(q => (long?)q.ActualCount) ?? 0;
 
         var usersWithResume = await _db.Resumes.Where(r => r.UserId != null)
             .Select(r => r.UserId).Distinct().CountAsync();
@@ -230,8 +256,10 @@ public class AdminService
             totalUsers,
             activeThisWeek = activeWeek,
             activeThisMonth = activeMonth,
+            activeSessions,
             totalResumes,
             totalQuestionAttempts = totalQuestions,
+            totalQuestionsGenerated,
 
             funnelSteps = new object[]
             {
@@ -264,30 +292,60 @@ public class AdminService
 
     // ── Feedback (Phase 15.3) ─────────────────────────────────────────────────
 
-    public async Task<object> GetFeedback(int page = 1, int limit = 50)
+    public Task<object> GetFeedback(int page = 1, int limit = 50, CancellationToken cancellationToken = default)
     {
         if (page < 1) page = 1;
         if (limit is < 1 or > 200) limit = 50;
+        return GetFeedbackResponse(page, limit, cancellationToken);
+    }
 
-        var total = await _db.Feedbacks.CountAsync();
+    public Task<object> GetFeedbackRecords(CancellationToken cancellationToken = default)
+        => GetFeedbackResponse(null, null, cancellationToken);
 
-        // Left-join to surface the submitter's email/name where the feedback links to a user.
-        var rows = await (
-            from f in _db.Feedbacks.AsNoTracking().OrderByDescending(f => f.CreatedAt)
-            join u in _db.Users.AsNoTracking() on f.UserId equals u.Id into gj
-            from u in gj.DefaultIfEmpty()
-            select new
+    private async Task<object> GetFeedbackResponse(int? page, int? limit, CancellationToken cancellationToken)
+    {
+        IQueryable<ResumeAnalyzer.Api.Data.Feedback> query = _db.Feedbacks.AsNoTracking()
+            .OrderByDescending(f => f.CreatedAt);
+        var total = await query.CountAsync(cancellationToken);
+        if (page.HasValue && limit.HasValue)
+            query = query.Skip((page.Value - 1) * limit.Value).Take(limit.Value);
+
+        var feedbackRows = await query
+            .Select(f => new
+            {
+                f.Id, f.UserId, f.Rating, f.Features, f.Suggestions, f.Recommend, f.Page, f.Status, f.CreatedAt,
+                f.ParsingAccuracyRating, f.QuestionRelevanceRating, f.OverallSatisfaction,
+                f.FrictionComments, f.TargetMissingFeatures, f.RepliedAt, f.RepliedBy, f.ReplyMessage, f.Email,
+            })
+            .ToListAsync(cancellationToken);
+
+        var userIds = feedbackRows
+            .Where(f => f.UserId.HasValue)
+            .Select(f => f.UserId.GetValueOrDefault().ToString())
+            .Distinct()
+            .ToList();
+        var users = await _db.Users.AsNoTracking()
+            .Where(user => userIds.Contains(user.Id))
+            .Select(user => new { user.Id, user.Email, user.DisplayName, user.Name })
+            .ToDictionaryAsync(user => user.Id, cancellationToken);
+        var rows = feedbackRows.Select(f =>
+        {
+            users.TryGetValue(f.UserId?.ToString() ?? "", out var user);
+            return new
             {
                 f.Id, f.Rating, f.Features, f.Suggestions, f.Recommend, f.Page, f.Status, f.CreatedAt,
-                email = f.Email ?? (u != null ? u.Email : null),
-                name = u != null ? (u.DisplayName ?? u.Name) : null,
+                f.ParsingAccuracyRating, f.QuestionRelevanceRating, f.OverallSatisfaction,
+                f.FrictionComments, f.TargetMissingFeatures, f.RepliedAt, f.RepliedBy, f.ReplyMessage,
+                email = f.Email ?? user?.Email,
+                name = user?.DisplayName ?? user?.Name,
                 userId = f.UserId,
-            })
-            .Skip((page - 1) * limit).Take(limit)
-            .ToListAsync();
+            };
+        }).ToList();
 
         // Lightweight summary for the admin header.
-        var all = await _db.Feedbacks.AsNoTracking().Select(f => new { f.Rating, f.Recommend }).ToListAsync();
+        var all = await _db.Feedbacks.AsNoTracking()
+            .Select(f => new { f.Rating, f.Recommend })
+            .ToListAsync(cancellationToken);
         var rated = all.Where(f => f.Rating > 0).ToList();
         var promoters = all.Count(f => f.Recommend == "yes");
         var detractors = all.Count(f => f.Recommend == "no");
@@ -296,27 +354,138 @@ public class AdminService
         {
             data = rows,
             total,
-            page,
-            limit,
+            page = page ?? 1,
+            limit = limit ?? total,
             summary = new
             {
                 count = all.Count,
                 avgRating = rated.Count > 0 ? Math.Round(rated.Average(f => f.Rating), 2) : 0,
                 promoters,
                 detractors,
-                newCount = await _db.Feedbacks.CountAsync(f => f.Status == "new"),
+                newCount = await _db.Feedbacks.CountAsync(f => f.Status == "new", cancellationToken),
             },
         };
     }
 
-    public async Task<object> UpdateFeedbackStatus(string id, string status)
+    public async Task<object> GetFeedbackAnalytics(CancellationToken cancellationToken = default)
+    {
+        var now = DateTime.UtcNow;
+        var since = now.Date.AddDays(-29);
+        var records = await _db.Feedbacks.AsNoTracking()
+            .Select(f => new
+            {
+                f.ParsingAccuracyRating,
+                f.QuestionRelevanceRating,
+                f.OverallSatisfaction,
+                f.CreatedAt,
+            })
+            .ToListAsync(cancellationToken);
+
+        static double Average(IEnumerable<int> ratings)
+        {
+            var values = ratings.Where(r => r is >= 1 and <= 5).ToList();
+            return values.Count == 0 ? 0 : Math.Round(values.Average(), 2);
+        }
+
+        static Dictionary<int, int> Distribution(IEnumerable<int> ratings) =>
+            Enumerable.Range(1, 5).ToDictionary(
+                rating => rating,
+                rating => ratings.Count(value => value == rating));
+
+        var trend = Enumerable.Range(0, 30).Select(offset =>
+        {
+            var day = since.AddDays(offset);
+            var dayRecords = records.Where(record => record.CreatedAt.Date == day).ToList();
+            return new
+            {
+                date = day.ToString("yyyy-MM-dd"),
+                count = dayRecords.Count,
+                parsingAccuracy = Average(dayRecords.Select(record => record.ParsingAccuracyRating)),
+                questionRelevance = Average(dayRecords.Select(record => record.QuestionRelevanceRating)),
+                satisfaction = Average(dayRecords.Select(record => record.OverallSatisfaction)),
+            };
+        }).ToList();
+
+        var parsingRatings = records.Select(record => record.ParsingAccuracyRating).ToList();
+        var questionRatings = records.Select(record => record.QuestionRelevanceRating).ToList();
+        var satisfactionRatings = records.Select(record => record.OverallSatisfaction).ToList();
+        var distribution = Distribution(satisfactionRatings);
+
+        return new
+        {
+            avgParsing = Average(parsingRatings),
+            avgRelevance = Average(questionRatings),
+            avgSatisfaction = Average(satisfactionRatings),
+            totalCount = records.Count,
+            distribution,
+            totalReviews = records.Count,
+            averageParsingAccuracy = Average(parsingRatings),
+            averageQuestionRelevance = Average(questionRatings),
+            averageSatisfaction = Average(satisfactionRatings),
+            ratingDistributions = new
+            {
+                parsingAccuracy = Distribution(parsingRatings),
+                questionRelevance = Distribution(questionRatings),
+                satisfaction = Distribution(satisfactionRatings),
+            },
+            trend,
+        };
+    }
+
+    public async Task<object> ReplyToFeedback(
+        Guid id, string message, string adminName, CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(message))
+            throw new BadRequestException("Message is required.");
+
+        var feedback = await _db.Feedbacks.FirstOrDefaultAsync(item => item.Id == id, cancellationToken);
+        if (feedback == null) throw new NotFoundException("Feedback not found");
+
+        var recipient = feedback.Email;
+        if (string.IsNullOrWhiteSpace(recipient) && feedback.UserId != null)
+        {
+            var userId = feedback.UserId.Value.ToString();
+            recipient = await _db.Users.AsNoTracking()
+                .Where(user => user.Id == userId)
+                .Select(user => user.Email)
+                .FirstOrDefaultAsync();
+        }
+        if (string.IsNullOrWhiteSpace(recipient))
+            throw new BadRequestException("This feedback record has no contact email address.");
+
+        var cleanMessage = message.Trim();
+        var safeMessage = WebUtility.HtmlEncode(cleanMessage).Replace("\r\n", "\n").Replace("\n", "<br>");
+        var sent = await _emailSender.SendWithResultAsync(
+            recipient,
+            "A note from the PrepAI team",
+            $"<p>Thank you for sharing feedback with PrepAI.</p><p>{safeMessage}</p><p>— The PrepAI team</p>",
+            $"Thank you for sharing feedback with PrepAI.\n\n{cleanMessage}\n\n— The PrepAI team");
+
+        if (!sent) throw new InvalidOperationException("The feedback response email could not be delivered.");
+
+        feedback.RepliedAt = DateTimeOffset.UtcNow;
+        feedback.RepliedBy = adminName;
+        feedback.ReplyMessage = cleanMessage;
+        feedback.Status = "resolved";
+        await _db.SaveChangesAsync(cancellationToken);
+        _logger.LogInformation(
+            "[Admin] Dispached thank-you reply note to Feedback User {FeedbackUserId} - {Message}",
+            feedback.UserId,
+            cleanMessage.Replace("\r", " ").Replace("\n", " "));
+
+        return new { id = feedback.Id, feedback.RepliedAt, feedback.RepliedBy, feedback.ReplyMessage, email = recipient };
+    }
+
+    public async Task<object> UpdateFeedbackStatus(
+        string id, string status, CancellationToken cancellationToken = default)
     {
         var allowed = new[] { "new", "reviewed", "resolved" };
         if (!allowed.Contains(status)) throw new ForbiddenException($"Invalid status: {status}");
-        var fb = await _db.Feedbacks.FirstOrDefaultAsync(f => f.Id == id);
+        if (!Guid.TryParse(id, out var feedbackId)) throw new NotFoundException("Feedback not found");
+        var fb = await _db.Feedbacks.FirstOrDefaultAsync(f => f.Id == feedbackId, cancellationToken);
         if (fb == null) throw new NotFoundException("Feedback not found");
         fb.Status = status;
-        await _db.SaveChangesAsync();
+        await _db.SaveChangesAsync(cancellationToken);
         return new { fb.Id, fb.Status };
     }
 
@@ -337,6 +506,9 @@ public class AdminService
         user.Role = newRole;
         await _db.SaveChangesAsync();
 
+        if (newRole == "BANNED")
+            await _db.Sessions.Where(s => s.UserId == targetUserId).ExecuteDeleteAsync();
+
         return new { id = user.Id, role = user.Role };
     }
 
@@ -353,6 +525,108 @@ public class AdminService
         user.Plan = newPlan;
         await _db.SaveChangesAsync();
         return new { id = user.Id, plan = user.Plan };
+    }
+
+    public async Task<object> CreateUser(string name, string email, string role)
+    {
+        name = name.Trim();
+        email = email.Trim();
+        role = role.Trim().ToUpperInvariant();
+        if (name.Length is < 2 or > 120) throw new BadRequestException("Name must be between 2 and 120 characters");
+        if (!System.Net.Mail.MailAddress.TryCreate(email, out var parsedEmail) ||
+            !parsedEmail.Address.Equals(email, StringComparison.OrdinalIgnoreCase))
+            throw new BadRequestException("A valid email address is required");
+        if (role is not ("USER" or "SUPER_ADMIN")) throw new BadRequestException("Role must be USER or SUPER_ADMIN");
+        if (await _db.Users.AnyAsync(u => u.Email.ToLower() == email.ToLower()))
+            throw new ConflictException("A user with that email already exists");
+
+        var temporaryPassword = GenerateTemporaryPassword();
+        var user = new User
+        {
+            Name = name,
+            DisplayName = name,
+            Email = email,
+            Role = role,
+            Provider = "email",
+            PasswordHash = BCrypt.Net.BCrypt.HashPassword(temporaryPassword),
+            IsVerified = false,
+        };
+        _db.Users.Add(user);
+        await _db.SaveChangesAsync();
+
+        return new
+        {
+            user = new { id = user.Id, name = user.DisplayName, email = user.Email, role = user.Role, plan = user.Plan },
+            temporaryPassword,
+        };
+    }
+
+    public async Task DeleteUser(string userId, string adminUserId)
+    {
+        if (userId == adminUserId) throw new ForbiddenException("You cannot delete your own admin account");
+        var user = await _db.Users.FirstOrDefaultAsync(u => u.Id == userId);
+        if (user == null) throw new NotFoundException("User not found");
+        var feedbackUserId = Guid.Parse(userId);
+
+        await using var transaction = await _db.Database.BeginTransactionAsync();
+        var resumeIds = await _db.Resumes.Where(r => r.UserId == userId).Select(r => r.Id).ToListAsync();
+        var documentIds = await _db.ResumeDocuments.Where(d => d.UserId == userId).Select(d => d.Id).ToListAsync();
+        var roadmapIds = await _db.PrepRoadmaps.Where(r => r.UserId == userId).Select(r => r.Id).ToListAsync();
+
+        await _db.GapAnswers.Where(x => x.UserId == userId).ExecuteDeleteAsync();
+        await _db.GapPracticeSessions.Where(x => x.UserId == userId).ExecuteDeleteAsync();
+        await _db.GapAnalyses.Where(x => x.UserId == userId).ExecuteDeleteAsync();
+        await _db.ReviewAttempts.Where(x => x.UserId == userId).ExecuteDeleteAsync();
+        await _db.JobTrackers.Where(x => x.UserId == userId).ExecuteDeleteAsync();
+        await _db.OutreachDrafts.Where(x => x.UserId == userId).ExecuteDeleteAsync();
+        await _db.Feedbacks.Where(x => x.UserId == feedbackUserId).ExecuteDeleteAsync();
+        await _db.UsageRecords.Where(x => x.UserId == userId).ExecuteDeleteAsync();
+        await _db.Subscriptions.Where(x => x.UserId == userId).ExecuteDeleteAsync();
+        await _db.PrepRoadmapProgresses.Where(x => roadmapIds.Contains(x.RoadmapId)).ExecuteDeleteAsync();
+        await _db.PrepRoadmaps.Where(x => x.UserId == userId).ExecuteDeleteAsync();
+        await _db.ChatSessions.Where(x => x.UserId == userId).ExecuteDeleteAsync();
+        await _db.InterviewSessions.Where(x => x.UserId == userId || (x.ResumeId != null && resumeIds.Contains(x.ResumeId))).ExecuteDeleteAsync();
+        await _db.PipelineSessions.Where(x => x.UserId == userId || resumeIds.Contains(x.ResumeId)).ExecuteDeleteAsync();
+        await _db.QuestionSets.Where(x => x.ResumeId != null && resumeIds.Contains(x.ResumeId)).ExecuteDeleteAsync();
+        await _db.JobEvaluations.Where(x => x.ResumeId != null && resumeIds.Contains(x.ResumeId)).ExecuteDeleteAsync();
+        await _db.ResumeDocumentVersions.Where(x => documentIds.Contains(x.DocumentId)).ExecuteDeleteAsync();
+        await _db.ResumeDocuments.Where(x => x.UserId == userId).ExecuteDeleteAsync();
+        await _db.Resumes.Where(x => x.UserId == userId).ExecuteDeleteAsync();
+        await _db.Sessions.Where(x => x.UserId == userId).ExecuteDeleteAsync();
+        _db.Users.Remove(user);
+        await _db.SaveChangesAsync();
+        await transaction.CommitAsync();
+    }
+
+    public async Task<object> ToggleBillingBypass(string userId)
+    {
+        var user = await _db.Users.FirstOrDefaultAsync(u => u.Id == userId);
+        if (user == null) throw new NotFoundException("User not found");
+        user.BillingBypass = !user.BillingBypass;
+        user.UpdatedAt = DateTime.UtcNow;
+        await _db.SaveChangesAsync();
+        return new { id = user.Id, billingBypass = user.BillingBypass };
+    }
+
+    private static string GenerateTemporaryPassword()
+    {
+        const string upper = "ABCDEFGHJKLMNPQRSTUVWXYZ";
+        const string lower = "abcdefghijkmnopqrstuvwxyz";
+        const string digits = "23456789";
+        const string symbols = "!@#$%&*+-_";
+        var all = upper + lower + digits + symbols;
+        var chars = new char[20];
+        chars[0] = upper[RandomNumberGenerator.GetInt32(upper.Length)];
+        chars[1] = lower[RandomNumberGenerator.GetInt32(lower.Length)];
+        chars[2] = digits[RandomNumberGenerator.GetInt32(digits.Length)];
+        chars[3] = symbols[RandomNumberGenerator.GetInt32(symbols.Length)];
+        for (var i = 4; i < chars.Length; i++) chars[i] = all[RandomNumberGenerator.GetInt32(all.Length)];
+        for (var i = chars.Length - 1; i > 0; i--)
+        {
+            var j = RandomNumberGenerator.GetInt32(i + 1);
+            (chars[i], chars[j]) = (chars[j], chars[i]);
+        }
+        return new string(chars);
     }
 
     // ── Private helpers ───────────────────────────────────────────────────────

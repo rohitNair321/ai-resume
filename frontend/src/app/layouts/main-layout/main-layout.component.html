@@ -14,14 +14,6 @@
 
   <main class="app-shell__content">
 
-    <!-- Hide "Career Dashboard" header on full-page routes (resume builder, etc.) -->
-    @if (!isFullPage()) {
-    <div class="content-header">
-      <h1 class="content-header__title">Career Dashboard</h1>
-      <p class="content-header__sub">AI-powered career insights & preparation</p>
-    </div>
-    }
-
     <div class="content-body">
       <router-outlet></router-outlet>
     </div>
@@ -32,7 +24,4 @@
 </div>
 
 <p-confirmDialog></p-confirmDialog>
-
-<!-- Floating "See it in action" button — opens workflow animation modal -->
-<app-workflow-fab></app-workflow-fab>
 <app-upgrade-modal></app-upgrade-modal>

@@ -1,5 +1,5 @@
 import { ChangeDetectionStrategy, Component, computed, inject, Injector, signal } from '@angular/core';
-import { FormBuilder, FormGroup, ReactiveFormsModule, Validators, AbstractControl } from '@angular/forms';
+import { FormBuilder, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
 import { RouterModule } from '@angular/router';
 import { CommonApp } from 'src/app/core/services/common';
 
@@ -17,16 +17,13 @@ export class RegisterComponent extends CommonApp {
   isLoading    = signal(false);
   error        = signal<string | null>(null);
   showPassword = false;
-  showConfirm  = false;
 
   form: FormGroup = this.fb.group(
     {
       name:            ['', [Validators.required, Validators.minLength(2)]],
       email:           ['', [Validators.required, Validators.email]],
       password:        ['', [Validators.required, Validators.minLength(8)]],
-      confirmPassword: ['', [Validators.required]],
-    },
-    { validators: [RegisterComponent._passwordsMatch] }
+    }
   );
 
   // Tracks the live password value as a signal so computed() dependencies work correctly
@@ -50,16 +47,9 @@ export class RegisterComponent extends CommonApp {
     this.form.get('password')!.valueChanges.subscribe((v: string) => this._pwValue.set(v ?? ''));
   }
 
-  static _passwordsMatch(group: AbstractControl) {
-    const pw  = group.get('password')?.value;
-    const cpw = group.get('confirmPassword')?.value;
-    return pw === cpw ? null : { passwordMismatch: true };
-  }
-
   get name()            { return this.form.get('name'); }
   get email()           { return this.form.get('email'); }
   get password()        { return this.form.get('password'); }
-  get confirmPassword() { return this.form.get('confirmPassword'); }
 
   onSubmit(): void {
     if (this.form.invalid || this.isLoading()) {

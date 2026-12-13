@@ -29,6 +29,7 @@ import { OverlayBadgeModule } from 'primeng/overlaybadge';
 import { ChatService, ChatSession } from 'src/app/core/services/chat.service';
 import { AuthService } from 'src/app/auth/services/auth.service';
 import { SidebarService, SubNavKey, SubNavItem } from 'src/app/core/services/sidebar.service';
+import { FeatureFlagsService } from 'src/app/core/services/feature-flags.service';
 import { ConfirmModalComponent } from '../confirm-modal/confirm-modal.component';
 import { NotificationBellComponent } from '../notification-bell/notification-bell.component';
 
@@ -79,8 +80,9 @@ export class SidebarComponent extends CommonApp implements OnInit, OnDestroy {
 
   readonly chatService = inject(ChatService);
   readonly sidebarService = inject(SidebarService);
+  readonly featureFlags = inject(FeatureFlagsService);
   readonly primaryMenuItems = computed(() =>
-    this.menuItems().filter(item => item.key === 'new-chat' || item.key === 'resume-builder')
+    this.menuItems().filter(item => !item.isHide)
   );
 
   // State signals
@@ -175,6 +177,9 @@ export class SidebarComponent extends CommonApp implements OnInit, OnDestroy {
 
     if (item.action) {
       item.action(this.profileData()?.resume_url);
+      if (this.appConfig.appConfiguration.isMobile) {
+        this.appConfig.appConfiguration.collapsed = true;
+      }
       return;
     }
     if (item.subMenu?.length) {
@@ -184,6 +189,9 @@ export class SidebarComponent extends CommonApp implements OnInit, OnDestroy {
     if (item.href) {
       this.scrollToSection(event, item.href);
       return;
+    }
+    if (item.routerLink && this.appConfig.appConfiguration.isMobile) {
+      this.appConfig.appConfiguration.collapsed = true;
     }
   }
 
@@ -214,10 +222,14 @@ export class SidebarComponent extends CommonApp implements OnInit, OnDestroy {
     });
   }
 
-  /** Click a session row — select it (triggers HomeComponent load via effect) */
+  /** Click a session row — select it and open its dedicated Analysis Report route */
   selectSession(sessionId: string) {
     this.sidebarService.resetNav();
     this.chatService.selectSession(sessionId);
+    this.router.navigate(['/analysis', sessionId]);
+    if (this.appConfig.appConfiguration.isMobile) {
+      this.appConfig.appConfiguration.collapsed = true;
+    }
   }
 
   /** Click a sub-nav item inside an expanded session */
@@ -295,6 +307,9 @@ export class SidebarComponent extends CommonApp implements OnInit, OnDestroy {
         );
         if (this.chatService.selectedSessionId() === target.id) {
           this.chatService.deselectSession();
+          if (this.router.url.startsWith('/analysis/')) {
+            this.router.navigate(['/home']);
+          }
         }
       },
       error: () => { },
@@ -341,8 +356,14 @@ export class SidebarComponent extends CommonApp implements OnInit, OnDestroy {
   isMenuItemActive(item: MenuItem): boolean {
     const url = this.activeUrl();
     switch (item.key) {
-      case 'new-chat': return url === '/' || url === '' || url.startsWith('/home');
+      case 'new-chat': return url === '/' || url === '' || url.startsWith('/home') || url.startsWith('/analysis');
+      case 'prep-plan': return url.startsWith('/prep-plan') || url.startsWith('/prep-pack');
       case 'mock-interview': return url.startsWith('/interview');
+      case 'review': return url.startsWith('/review');
+      case 'prep-pack': return url.startsWith('/prep-pack');
+      case 'compare': return url.startsWith('/compare');
+      case 'insights': return url.startsWith('/insights');
+      case 'pricing': return url.startsWith('/pricing');
       case 'history': return url.startsWith('/history');
       case 'job-tracker': return url.startsWith('/jobs');
       case 'resume-builder': return url.startsWith('/resume/builder');

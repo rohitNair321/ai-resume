@@ -331,3 +331,30 @@
     line-height: 1.5;
   }
 }
+
+/* Focused workflow feedback form */
+.feedback-backdrop { align-items: center; overflow-y: auto; background: rgba(12, 18, 32, .42); backdrop-filter: blur(3px); }
+.feedback-modal { width: min(100%, 590px); max-width: 590px; max-height: min(92vh, 850px); overflow-y: auto; border-radius: var(--radius-20); }
+.feedback-modal__title { font: 600 1.05rem/1.3 var(--font-display); }
+.feedback-modal__close { display: grid; place-items: center; font: 400 1.4rem/1 var(--font-ui); }
+.feedback-modal__body { display: grid; gap: .85rem; padding: 1rem 1.35rem .35rem; }
+.feedback-rating-group { display: flex; align-items: center; justify-content: space-between; gap: .75rem; min-width: 0; margin: 0; padding: .65rem .75rem; border: 1px solid var(--border); border-radius: 14px; }
+.feedback-rating-group legend { float: left; width: 58%; padding: 0; color: var(--text-primary); font: 500 .82rem/1.4 var(--font-ui); }
+.feedback-rating-group .feedback-stars { justify-content: flex-end; gap: .08rem; padding: 0; }
+.feedback-star { padding: .12rem; border-radius: 8px; }
+.feedback-star .material-icons { font-size: 1.45rem; }
+.feedback-star:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
+.feedback-field { display: grid; gap: .35rem; color: var(--text-primary); font: 500 .78rem/1.35 var(--font-ui); }
+.feedback-field textarea { width: 100%; box-sizing: border-box; min-height: 66px; padding: .65rem .75rem; border: 1px solid var(--border); border-radius: 12px; background: var(--surface-alt); color: var(--text-primary); font: 400 .8rem/1.5 var(--font-ui); resize: vertical; }
+.feedback-field textarea:focus-visible { border-color: var(--primary); outline: 2px solid var(--primary-glow); }
+.feedback-submit-error { margin: 0; color: var(--error); font: .78rem/1.4 var(--font-ui); }
+.feedback-modal__footer { margin-top: .5rem; }
+.feedback-btn-next { border-radius: var(--radius-pill); background: var(--text-primary); font-family: var(--font-ui); }
+.feedback-btn-skip { border-radius: var(--radius-pill); font-family: var(--font-ui); }
+.feedback-thankyou h3 { margin: 0; color: var(--text-primary); font: 600 1.25rem/1.3 var(--font-display); }
+@media (max-width: 520px) {
+  .feedback-modal__body { padding: .8rem .9rem .25rem; }
+  .feedback-rating-group { align-items: flex-start; flex-direction: column; gap: .35rem; }
+  .feedback-rating-group legend { float: none; width: 100%; }
+  .feedback-rating-group .feedback-stars { justify-content: flex-start; }
+}

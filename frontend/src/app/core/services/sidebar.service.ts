@@ -13,7 +13,8 @@ export type SubNavKey =
   | 'tailor'
   | 'roadmap'
   | 'gap'        // Phase 8: Skill gap analysis panel
-  | 'practice';  // Phase 8: Gap practice session panel
+  | 'practice'   // Phase 8: Gap practice session panel
+  | 'mock';      // Milestone A.3: Mock & Coding launchpad tab
 
 export interface SubNavItem {
   key:       SubNavKey;
@@ -26,14 +27,14 @@ export interface SubNavItem {
 @Injectable({ providedIn: 'root' })
 export class SidebarService {
   /** Active sub-panel within the current analysis session */
-  readonly activeSubNav = signal<SubNavKey>('chat');
+  readonly activeSubNav = signal<SubNavKey>('questions');
 
   setSubNav(key: SubNavKey): void {
     this.activeSubNav.set(key);
   }
 
-  /** Reset to default chat view (call on new analysis or session switch) */
+  /** Reset to default workbench view (call on new analysis or session switch) */
   resetNav(): void {
-    this.activeSubNav.set('chat');
+    this.activeSubNav.set('questions');
   }
 }

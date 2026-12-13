@@ -11,9 +11,11 @@ namespace ResumeAnalyzer.Api.Core;
 /// </summary>
 public class JsonSchemaSpec
 {
-    public enum JKind { Object, Array, String, Number, Bool, Any }
+    public enum JKind { Object, Array, String, Number, Integer, Bool, Any }
 
-    public record Field(string Key, JKind Kind, bool Required, string[]? ItemKeys = null, string[]? ItemArrayKeys = null);
+    public record Field(string Key, JKind Kind, bool Required, string[]? ItemKeys = null,
+        string[]? ItemArrayKeys = null, string[]? ItemIntegerKeys = null,
+        string[]? ItemFourStringArrayKeys = null);
 
     public string Name { get; init; } = "result";
     public List<Field> Fields { get; } = new();
@@ -30,9 +32,10 @@ public class JsonSchemaSpec
         return this;
     }
 
-    public JsonSchemaSpec RequireObjects(string key, string[] stringKeys, string[] stringArrayKeys)
+    public JsonSchemaSpec RequireObjects(string key, string[] stringKeys, string[] stringArrayKeys,
+        string[]? integerKeys = null, string[]? fourStringArrayKeys = null)
     {
-        Fields.Add(new Field(key, JKind.Array, true, stringKeys, stringArrayKeys));
+        Fields.Add(new Field(key, JKind.Array, true, stringKeys, stringArrayKeys, integerKeys, fourStringArrayKeys));
         return this;
     }
 
@@ -81,6 +84,21 @@ public class JsonSchemaSpec
                                 errors.Add($"{f.Key}[{i}].{ak}: expected an array of strings");
                         }
                     }
+                    if (f.ItemIntegerKeys is { Length: > 0 })
+                    {
+                        foreach (var ik in f.ItemIntegerKeys)
+                            if (!item.TryGetPropertyValue(ik, out var iv) || iv is not JsonValue number || !number.TryGetValue<int>(out _))
+                                errors.Add($"{f.Key}[{i}].{ik}: expected an integer");
+                    }
+                    if (f.ItemFourStringArrayKeys is { Length: > 0 })
+                    {
+                        foreach (var ak in f.ItemFourStringArrayKeys)
+                        {
+                            if (!item.TryGetPropertyValue(ak, out var av) || av is not JsonArray values || values.Count != 4 ||
+                                values.Any(v => v is not JsonValue stringValue || !stringValue.TryGetValue<string>(out _)))
+                                errors.Add($"{f.Key}[{i}].{ak}: expected exactly four strings");
+                        }
+                    }
                 }
             }
         }
@@ -97,6 +115,7 @@ public class JsonSchemaSpec
         JKind.String => node is JsonValue v1 && v1.TryGetValue<string>(out _),
         JKind.Bool => node is JsonValue v2 && v2.TryGetValue<bool>(out _),
         JKind.Number => node is JsonValue v3 && (v3.TryGetValue<double>(out _) || v3.TryGetValue<long>(out _)),
+        JKind.Integer => node is JsonValue v4 && v4.TryGetValue<int>(out _),
         _ => true,
     };
 
@@ -124,6 +143,7 @@ public class JsonSchemaSpec
     {
         JKind.String => new JsonObject { ["type"] = "string" },
         JKind.Number => new JsonObject { ["type"] = "number" },
+        JKind.Integer => new JsonObject { ["type"] = "integer" },
         JKind.Bool => new JsonObject { ["type"] = "boolean" },
         JKind.Object => new JsonObject { ["type"] = "object" },
         JKind.Array => new JsonObject
@@ -133,8 +153,11 @@ public class JsonSchemaSpec
                 ? new JsonObject
                 {
                     ["type"] = "object",
-                    ["properties"] = ItemProps(f.ItemKeys, f.ItemArrayKeys),
+                    ["properties"] = ItemProps(f.ItemKeys, f.ItemArrayKeys, f.ItemIntegerKeys, f.ItemFourStringArrayKeys),
                     ["required"] = new JsonArray(f.ItemKeys.Concat(f.ItemArrayKeys ?? Array.Empty<string>())
+                        .Concat(f.ItemIntegerKeys ?? Array.Empty<string>())
+                        .Concat(f.ItemFourStringArrayKeys ?? Array.Empty<string>())
+                        .Distinct(StringComparer.Ordinal)
                         .Select(k => (JsonNode)JsonValue.Create(k)!).ToArray()),
                 }
                 : new JsonObject { ["type"] = "string" },
@@ -142,12 +165,25 @@ public class JsonSchemaSpec
         _ => new JsonObject { ["type"] = "string" },
     };
 
-    private static JsonObject ItemProps(string[] keys, string[]? arrayKeys)
+    private static JsonObject ItemProps(string[] keys, string[]? arrayKeys, string[]? integerKeys,
+        string[]? fourStringArrayKeys)
     {
         var o = new JsonObject();
         foreach (var k in keys) o[k] = new JsonObject { ["type"] = "string" };
         foreach (var k in arrayKeys ?? Array.Empty<string>())
             o[k] = new JsonObject { ["type"] = "array", ["items"] = new JsonObject { ["type"] = "string" } };
+        foreach (var k in integerKeys ?? Array.Empty<string>())
+            o[k] = k == "correctOptionIndex"
+                ? new JsonObject { ["type"] = "integer", ["minimum"] = 0, ["maximum"] = 3 }
+                : new JsonObject { ["type"] = "integer" };
+        foreach (var k in fourStringArrayKeys ?? Array.Empty<string>())
+            o[k] = new JsonObject
+            {
+                ["type"] = "array",
+                ["minItems"] = 4,
+                ["maxItems"] = 4,
+                ["items"] = new JsonObject { ["type"] = "string" },
+            };
         return o;
     }
 }

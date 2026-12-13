@@ -61,19 +61,45 @@ export class CommonApp {
         label: 'Core Analysis',
         icon: 'description',
         key: 'new-chat',
+        featureKey: 'core-analysis',
         action: () => {
           // Emit reset so HomeComponent clears its state regardless of current URL
           this.aiChatService.chatService.resetRequested$.next();
           this.router.navigate(['/home']);
         },
-        tooltip: 'Start a new resume analysis',
+        tooltip: 'Upload your resume & target job description',
       },
       {
-        label: 'Tailored Resumes',
+        label: 'Prep Plan',
+        icon: 'calendar_month',
+        key: 'prep-plan',
+        featureKey: 'prep-plan',
+        routerLink: '/prep-plan',
+        tooltip: '4-week resume & experience-based daily study plan',
+      },
+      {
+        label: 'Mock & Coding',
+        icon: 'psychology',
+        key: 'mock-interview',
+        featureKey: 'mock-coding',
+        routerLink: '/interview',
+        tooltip: 'Timed mock interviews and Monaco coding arena',
+      },
+      {
+        label: 'Resume Builder',
         icon: 'edit_document',
         key: 'resume-builder',
-        action: () => { this.router.navigate(['/resume/builder']); },
-        tooltip: 'Build and edit your resume',
+        featureKey: 'resume-builder',
+        routerLink: '/resume/builder',
+        tooltip: 'Build, edit, and export your resume (PDF / DOCX)',
+      },
+      {
+        label: 'Insights',
+        icon: 'insights',
+        key: 'insights',
+        featureKey: 'insights',
+        routerLink: '/insights',
+        tooltip: 'Track readiness trends & revisit weak questions',
       },
     ];
     this.menuItemsSignal.set(prepaiMenu);

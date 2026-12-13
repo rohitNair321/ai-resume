@@ -1,4 +1,4 @@
-import { ApplicationConfig, importProvidersFrom, provideAppInitializer } from '@angular/core';
+import { ApplicationConfig, importProvidersFrom, inject, provideAppInitializer } from '@angular/core';
 import { provideRouter, withHashLocation, withInMemoryScrolling } from '@angular/router';
 import { routes } from './app.routes';
 import { provideHttpClient, withFetch, withInterceptors } from '@angular/common/http';
@@ -14,6 +14,7 @@ import Aura from '@primeng/themes/aura';
 import { provideMarkdown } from 'ngx-markdown';
 import { AuthService } from './auth/services/auth.service';
 import { provideHighcharts } from 'highcharts-angular';
+import { catchError, firstValueFrom, of } from 'rxjs';
 
 
 /**
@@ -68,7 +69,11 @@ export const appConfig: ApplicationConfig = {
       CardModule,
       DialogModule
     ),
-    // APP_INITIALIZER: Restore user session before app loads
+    // Restore user session before Angular activates routes (prevents cold-load auth flash)
+    provideAppInitializer(() => {
+      const auth = inject(AuthService);
+      return firstValueFrom(auth.initiateApp().pipe(catchError(() => of(null))));
+    }),
     provideClientHydration(),
   ],
 };

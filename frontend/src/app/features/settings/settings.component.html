@@ -5,7 +5,10 @@
     <button class="settings-back" (click)="goBack()">
       <span class="material-icons">arrow_back</span>
     </button>
-    <h1 class="settings-title">Settings</h1>
+    <div>
+      <h1 class="settings-title">Your account</h1>
+      <p class="settings-subtitle">Profile, security, and plan in one place.</p>
+    </div>
   </div>
 
   <!-- Search -->
@@ -19,6 +22,18 @@
   <!-- ── Plan & billing ───────────────────────────────────────────────── -->
   @if (matchesSearch('billing plan subscription upgrade usage pricing pro premium')) {
     <app-billing-card></app-billing-card>
+  }
+
+  @if (!user()) {
+    <section class="settings-migration-card">
+      <div>
+        <h2>Keep your progress</h2>
+        <p>Create a permanent profile and carry this guest session with you.</p>
+      </div>
+      <button class="btn-primary" type="button" (click)="convertGuestToAccount()">
+        Convert Guest to Permanent Profile
+      </button>
+    </section>
   }
 
   <!-- ── Account ─────────────────────────────────────────────────────── -->
@@ -58,9 +73,10 @@
         <button class="btn-save" [disabled]="isSavingName()" (click)="saveDisplayName()">
           @if (isSavingName()) { <span class="material-icons spinning">sync</span> }
           @else if (nameSuccess()) { <span class="material-icons text-success">check</span> }
-          @else { Save }
+          @else { Save changes }
         </button>
       </div>
+      @if (nameSuccess()) { <p class="settings-success-banner">Profile changes saved.</p> }
     </div>
 
     <!-- Username -->
@@ -88,6 +104,7 @@
       @if (userError()) {
         <p class="settings-error">{{ userError() }}</p>
       }
+      @if (userSuccess()) { <p class="settings-success-banner">Contact details saved.</p> }
     </div>
 
     <!-- Member since -->

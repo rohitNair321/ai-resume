@@ -172,6 +172,24 @@ Limits: 2–6 blocking skills, 1–4 niceToHave skills maximum. Keep each reason
         };
     }
 
+    private async Task<bool> IsGapOwnerAsync(GapAnalysis gap, string userId)
+    {
+        if (gap.UserId == userId) return true;
+        if (!string.IsNullOrEmpty(gap.UserId)) return false;
+
+        // Heal legacy pre-P0 or guest-upgraded GapAnalysis rows that have UserId == null
+        // while remaining strictly fail-closed via owned parent Resume or ChatSession.
+        if (!string.IsNullOrEmpty(gap.ResumeId) &&
+            await _db.Resumes.AsNoTracking().AnyAsync(r => r.Id == gap.ResumeId && r.UserId == userId))
+            return true;
+
+        if (!string.IsNullOrEmpty(gap.ChatSessionId) &&
+            await _db.ChatSessions.AsNoTracking().AnyAsync(c => c.Id == gap.ChatSessionId && c.UserId == userId))
+            return true;
+
+        return false;
+    }
+
     // ── Gap Practice ──────────────────────────────────────────────────────────
 
     public async Task<object> StartGapPractice(string gapAnalysisId, string userId)
@@ -180,7 +198,7 @@ Limits: 2–6 blocking skills, 1–4 niceToHave skills maximum. Keep each reason
             .Include(g => g.PracticeSession)
             .FirstOrDefaultAsync(g => g.Id == gapAnalysisId);
         if (gap == null) throw new NotFoundException("Gap analysis not found");
-        if (gap.UserId != null && gap.UserId != userId) throw new ForbiddenException();
+        if (!await IsGapOwnerAsync(gap, userId)) throw new ForbiddenException();
 
         // Return existing session if it exists
         if (gap.PracticeSession != null)
@@ -401,7 +419,7 @@ Return ONLY valid JSON (no markdown fences):
             .Include(g => g.PracticeSession)
             .FirstOrDefaultAsync(g => g.Id == id);
         if (gap == null) throw new NotFoundException("Gap analysis not found");
-        if (gap.UserId != null && gap.UserId != userId) throw new ForbiddenException();
+        if (!await IsGapOwnerAsync(gap, userId)) throw new ForbiddenException();
 
         object? practiceSession = null;
         if (gap.PracticeSession != null)

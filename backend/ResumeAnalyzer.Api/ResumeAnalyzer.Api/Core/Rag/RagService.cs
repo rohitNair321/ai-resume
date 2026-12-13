@@ -45,7 +45,7 @@ public class RagService
     {
         var resume = await _db.Resumes.AsNoTracking().FirstOrDefaultAsync(r => r.Id == resumeId);
         if (resume == null) throw new NotFoundException("Resume not found");
-        if (resume.UserId != null && resume.UserId != userId) throw new ForbiddenException();
+        if (resume.UserId != userId) throw new ForbiddenException();
 
         var chunks = BuildChunks(resume);
         if (chunks.Count == 0)

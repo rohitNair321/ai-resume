@@ -7,6 +7,7 @@ import { FormsModule } from '@angular/forms';
 import { HttpClient } from '@angular/common/http';
 import { inject } from '@angular/core';
 import { CommonApp } from 'src/app/core/services/common';
+import { AnalysisStateService } from 'src/app/core/services/analysis-state.service';
 import { trigger, transition, style, animate } from '@angular/animations';
 
 type Tone = 'professional' | 'startup' | 'faang' | 'concise';
@@ -39,6 +40,7 @@ export class CoverLetterComponent extends CommonApp implements OnChanges {
   @Input() jobDescription = '';
 
   private readonly http = inject(HttpClient);
+  private readonly analysisState = inject(AnalysisStateService);
 
   readonly tones = TONES;
   readonly selectedTone = signal<Tone>('professional');
@@ -54,10 +56,37 @@ export class CoverLetterComponent extends CommonApp implements OnChanges {
   constructor(override injector: Injector) { super(injector); }
 
   ngOnChanges() {
-    // Auto-generate when resumeId arrives for the first time
-    if (this.resumeId && this.jobDescription && !this.letterText()) {
+    // Restore cached cover letter for the current tone without firing an automatic LLM call.
+    this._restoreFromCache();
+  }
+
+  selectTone(tone: Tone) {
+    this.selectedTone.set(tone);
+    if (!this._restoreFromCache() && this.letterText()) {
+      // User already generated a letter and switched tone — generate for the newly picked tone
       this.generate();
     }
+  }
+
+  onLetterEdit(text: string) {
+    this.letterText.set(text);
+    if (this.resumeId && this.jobDescription) {
+      this.analysisState.setCoverLetter(this.resumeId, this.selectedTone(), this.jobDescription, text);
+    }
+  }
+
+  private _restoreFromCache(): boolean {
+    if (!this.resumeId || !this.jobDescription) {
+      this.letterText.set('');
+      return false;
+    }
+    const cached = this.analysisState.getCoverLetter(this.resumeId, this.selectedTone(), this.jobDescription);
+    if (cached) {
+      this.letterText.set(cached);
+      return true;
+    }
+    this.letterText.set('');
+    return false;
   }
 
   generate() {
@@ -66,14 +95,19 @@ export class CoverLetterComponent extends CommonApp implements OnChanges {
     this.error.set(null);
     this.letterText.set('');
 
+    const rid = this.resumeId;
+    const jd = this.jobDescription;
+    const tone = this.selectedTone();
     const language = (this.authService.user() as any)?.language ?? 'en';
     this.http.post<any>(
       `${this.appService.api.career}/cover-letter`,
-      { resumeId: this.resumeId, jobDescription: this.jobDescription, tone: this.selectedTone(), language },
+      { resumeId: rid, jobDescription: jd, tone, language },
       { withCredentials: true },
     ).subscribe({
       next: (res) => {
-        this.letterText.set(res.data?.text ?? res.text ?? '');
+        const text = res.data?.text ?? res.text ?? '';
+        this.letterText.set(text);
+        if (text) this.analysisState.setCoverLetter(rid, tone, jd, text);
         this.isLoading.set(false);
       },
       error: (err) => {

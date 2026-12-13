@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Filters;
 using ResumeAnalyzer.Api.Common;
 using ResumeAnalyzer.Api.Data;
+using System.Security.Claims;
 
 namespace ResumeAnalyzer.Api.Modules.Auth;
 
@@ -38,6 +39,7 @@ public class SessionGuardAttribute : TypeFilterAttribute
         {
             var session = await _sessions.GetOrCreate(context.HttpContext.Request, context.HttpContext.Response);
             if (session == null) throw new UnauthorizedException("No session");
+            if (session.User?.Role == "BANNED") throw new ForbiddenException("Your account has been suspended.");
             context.HttpContext.Items[HttpContextAuthExtensions.SessionKey] = session;
             if (session.User != null) context.HttpContext.Items[HttpContextAuthExtensions.UserKey] = session.User;
         }
@@ -62,6 +64,38 @@ public class AuthGuardAttribute : TypeFilterAttribute
 
             context.HttpContext.Items[HttpContextAuthExtensions.SessionKey] = session;
             context.HttpContext.Items[HttpContextAuthExtensions.UserKey] = session.User;
+        }
+    }
+}
+
+/// <summary>Requires ADMIN or SUPER_ADMIN role.</summary>
+public class AdminGuardAttribute : TypeFilterAttribute
+{
+    public AdminGuardAttribute() : base(typeof(AdminGuardFilter)) { }
+
+    private class AdminGuardFilter : IAsyncAuthorizationFilter
+    {
+        private readonly SessionService _sessions;
+        public AdminGuardFilter(SessionService sessions) => _sessions = sessions;
+
+        public async Task OnAuthorizationAsync(AuthorizationFilterContext context)
+        {
+            var session = await _sessions.GetSession(context.HttpContext.Request);
+            if (session?.UserId == null) throw new UnauthorizedException("Login required");
+            var user = session.User ?? throw new ForbiddenException("Admin access required");
+            if (user.Role is not ("ADMIN" or "SUPER_ADMIN"))
+                throw new ForbiddenException("Admin access required");
+
+            context.HttpContext.Items[HttpContextAuthExtensions.SessionKey] = session;
+            context.HttpContext.Items[HttpContextAuthExtensions.UserKey] = user;
+            context.HttpContext.User = new ClaimsPrincipal(new ClaimsIdentity(
+                new[]
+                {
+                    new Claim(ClaimTypes.NameIdentifier, user.Id),
+                    new Claim(ClaimTypes.Name, user.DisplayName ?? user.Name ?? user.Email),
+                    new Claim(ClaimTypes.Role, user.Role),
+                },
+                authenticationType: "PrepAISession"));
         }
     }
 }

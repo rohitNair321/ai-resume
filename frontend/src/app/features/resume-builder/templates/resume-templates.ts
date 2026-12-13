@@ -1,9 +1,14 @@
 import { ResumeDocument } from 'src/app/core/services/chat-api.service';
 
-// ── Escape helper ─────────────────────────────────────────────────────────────
+// ── Escape & color validation helpers ─────────────────────────────────────────
 function esc(s: string | null | undefined): string {
   if (!s) return '';
   return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+
+function safeColor(c: string | null | undefined, fallback = '#22c55e'): string {
+  const trimmed = c?.trim();
+  return trimmed && /^#[0-9a-fA-F]{6}$/.test(trimmed) ? trimmed : fallback;
 }
 
 function contactLine(pi: any): string {
@@ -29,13 +34,14 @@ function hasCustom(s: any): boolean {
 // ── Shared section renderers ──────────────────────────────────────────────────
 
 function sectionTitle(text: string, accent: string): string {
+  const safe = safeColor(accent);
   return `<div style="font-size:10.5pt;font-weight:700;text-transform:uppercase;letter-spacing:.08em;
-    border-bottom:1.5px solid ${accent};padding-bottom:2px;margin:14px 0 6px;color:${accent}">${text}</div>`;
+    border-bottom:1.5px solid ${safe};padding-bottom:2px;margin:14px 0 6px;color:${safe}">${esc(text)}</div>`;
 }
 
 function sectionTitleLine(text: string): string {
   return `<div style="font-size:10.5pt;font-weight:700;text-transform:uppercase;letter-spacing:.08em;
-    border-bottom:1.5px solid #111;padding-bottom:2px;margin:14px 0 6px">${text}</div>`;
+    border-bottom:1.5px solid #111;padding-bottom:2px;margin:14px 0 6px">${esc(text)}</div>`;
 }
 
 function experienceHtml(doc: any): string {
@@ -101,7 +107,7 @@ function languagesHtml(doc: any): string {
 function customHtml(doc: any): string {
   return (doc.customSections ?? []).filter(hasCustom).map((s: any) => `
     <div>
-      ${sectionTitleLine(esc(s.title))}
+      ${sectionTitleLine(s.title)}
       <p style="font-size:9pt;white-space:pre-wrap;margin:0">${esc(s.content)}</p>
     </div>`).join('');
 }
@@ -194,7 +200,7 @@ export const DUMMY_DATA: ResumeDocument = {
 // ─────────────────────────────────────────────────────────────────────────────
 export function classicTemplate(doc: ResumeDocument): string {
   const pi     = doc.personalInfo ?? {};
-  const accent = doc.colorScheme ?? '#22c55e';
+  const accent = safeColor(doc.colorScheme, '#22c55e');
   const name   = `${esc(pi.firstName ?? '')} ${esc(pi.lastName ?? '')}`.trim();
   // Filter out skeleton/empty entries added by the editor UI
   const exp  = (doc.experience     ?? []).filter(hasExp);
@@ -261,7 +267,7 @@ export function classicTemplate(doc: ResumeDocument): string {
 // ─────────────────────────────────────────────────────────────────────────────
 export function modernTemplate(doc: ResumeDocument): string {
   const pi     = doc.personalInfo ?? {};
-  const accent = doc.colorScheme ?? '#22c55e';
+  const accent = safeColor(doc.colorScheme, '#22c55e');
   const name   = `${esc(pi.firstName ?? '')} ${esc(pi.lastName ?? '')}`.trim();
   const sidebarBg = '#2d3748';
   const exp  = (doc.experience     ?? []).filter(hasExp);
@@ -324,7 +330,7 @@ export function modernTemplate(doc: ResumeDocument): string {
 // ─────────────────────────────────────────────────────────────────────────────
 export function minimalTemplate(doc: ResumeDocument): string {
   const pi     = doc.personalInfo ?? {};
-  const accent = doc.colorScheme ?? '#22c55e';
+  const accent = safeColor(doc.colorScheme, '#22c55e');
   const name   = `${esc(pi.firstName ?? '')} ${esc(pi.lastName ?? '')}`.trim();
   const exp  = (doc.experience     ?? []).filter(hasExp);
   const edu  = (doc.education      ?? []).filter(hasEdu);
@@ -367,7 +373,7 @@ export function minimalTemplate(doc: ResumeDocument): string {
 // ─────────────────────────────────────────────────────────────────────────────
 export function professionalTemplate(doc: ResumeDocument): string {
   const pi     = doc.personalInfo ?? {};
-  const accent = doc.colorScheme ?? '#22c55e';
+  const accent = safeColor(doc.colorScheme, '#22c55e');
   const name   = `${esc(pi.firstName ?? '')} ${esc(pi.lastName ?? '')}`.trim();
   const exp  = (doc.experience     ?? []).filter(hasExp);
   const edu  = (doc.education      ?? []).filter(hasEdu);
@@ -460,7 +466,7 @@ export function techTemplate(doc: ResumeDocument): string {
 export function creativeTemplate(doc: ResumeDocument): string {
   const pi   = doc.personalInfo ?? {};
   const name = `${esc(pi.firstName ?? '')} ${esc(pi.lastName ?? '')}`.trim();
-  const bg   = doc.colorScheme ?? '#6c63ff';
+  const bg   = safeColor(doc.colorScheme, '#6c63ff');
   const exp  = (doc.experience     ?? []).filter(hasExp);
   const edu  = (doc.education      ?? []).filter(hasEdu);
   const cust = (doc.customSections ?? []).filter(hasCustom);
@@ -510,7 +516,7 @@ export function creativeTemplate(doc: ResumeDocument): string {
 // ─────────────────────────────────────────────────────────────────────────────
 export function executiveTemplate(doc: ResumeDocument): string {
   const pi     = doc.personalInfo ?? {};
-  const accent = doc.colorScheme ?? '#22c55e';
+  const accent = safeColor(doc.colorScheme, '#22c55e');
   const name   = `${esc(pi.firstName ?? '')} ${esc(pi.lastName ?? '')}`.trim();
   const exp  = (doc.experience     ?? []).filter(hasExp);
   const edu  = (doc.education      ?? []).filter(hasEdu);
@@ -552,7 +558,7 @@ export function executiveTemplate(doc: ResumeDocument): string {
 // ─────────────────────────────────────────────────────────────────────────────
 export function compactTemplate(doc: ResumeDocument): string {
   const pi     = doc.personalInfo ?? {};
-  const accent = doc.colorScheme ?? '#22c55e';
+  const accent = safeColor(doc.colorScheme, '#22c55e');
   const name   = `${esc(pi.firstName ?? '')} ${esc(pi.lastName ?? '')}`.trim();
   const exp  = (doc.experience     ?? []).filter(hasExp);
   const edu  = (doc.education      ?? []).filter(hasEdu);

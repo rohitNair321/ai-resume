@@ -27,7 +27,10 @@ public class PdfExportService
 
     private static string ResolveAccent(string template, string? colorScheme)
     {
-        if (!string.IsNullOrEmpty(colorScheme) && colorScheme != "#22c55e") return colorScheme;
+        if (!string.IsNullOrEmpty(colorScheme) &&
+            colorScheme != "#22c55e" &&
+            System.Text.RegularExpressions.Regex.IsMatch(colorScheme.Trim(), @"^#[0-9a-fA-F]{6}$"))
+            return colorScheme.Trim();
         return TplAccents.GetValueOrDefault(template, "#2E4057");
     }
 
@@ -52,7 +55,6 @@ public class PdfExportService
     // ── Tailor-feature exports ────────────────────────────────────────────────
     public byte[] ExportTailoredPdf(TailorResult payload) => _tailorService.ExportPdf(payload);
     public byte[] ExportTailoredDocx(TailorResult payload, string? template) => _tailorService.ExportDocx(payload, template);
-    public byte[] ExportTailoredNaukriDocx(TailorResult payload) => _tailorService.ExportNaukriDocx(payload);
 
     // ── ResumeDocument exports — full sections ────────────────────────────────
     public async Task<byte[]> ExportDocumentPdf(string documentId, string userId)
@@ -60,9 +62,6 @@ public class PdfExportService
 
     public async Task<byte[]> ExportDocumentDocx(string documentId, string userId)
         => DocxFromDocument(await _docService.GetDocument(documentId, userId));
-
-    public async Task<byte[]> ExportDocumentNaukriDocx(string documentId, string userId)
-        => NaukriDocxFromDocument(await _docService.GetDocument(documentId, userId));
 
     // ── Shared section extraction ─────────────────────────────────────────────
 
@@ -420,154 +419,5 @@ public class PdfExportService
         }
 
         return DocxBuilder.Build(paragraphs, "Calibri", Sz(10));
-    }
-
-    // ── Naukri-safe DOCX renderer ─────────────────────────────────────────────
-
-    private byte[] NaukriDocxFromDocument(ResumeDocument d)
-    {
-        var pi = d.PersonalInfo;
-        var fullName = $"{S(pi["firstName"])} {S(pi["lastName"])}".Trim();
-        if (fullName.Length == 0) fullName = "Resume";
-        int Sz(double pt) => (int)Math.Round(pt * 2);
-
-        var paragraphs = new List<DocxParagraph>();
-
-        DocxParagraph Section(string title)
-            => new DocxParagraph { SpacingBefore = 240, SpacingAfter = 80 }
-                .Add(new DocxRun { Text = title.ToUpperInvariant(), Bold = true, Size = Sz(12), Font = "Arial" });
-
-        DocxParagraph Body(string text, bool bold = false, bool italic = false)
-            => new DocxParagraph { SpacingAfter = 60 }
-                .Add(new DocxRun { Text = text, Bold = bold, Italic = italic, Size = Sz(10), Font = "Arial" });
-
-        // Name
-        paragraphs.Add(new DocxParagraph { SpacingAfter = 80 }
-            .Add(new DocxRun { Text = fullName, Bold = true, Size = Sz(18), Font = "Arial" }));
-        // Job title
-        if (HasText(pi["jobTitle"])) paragraphs.Add(Body(S(pi["jobTitle"]), bold: true));
-        // Contact
-        var contacts = new[] { pi["email"], pi["phone"], pi["location"], pi["linkedinUrl"] }
-            .Select(S).Where(s => s.Length > 0).ToList();
-        if (contacts.Count > 0) paragraphs.Add(Body(string.Join(" | ", contacts)));
-        // Divider
-        paragraphs.Add(new DocxParagraph { SpacingAfter = 160 }
-            .Add(new DocxRun { Text = new string('─', 60), Size = Sz(10), Font = "Arial" }));
-
-        // Summary
-        var summary = d.Summary["text"]?.ToString()?.Trim();
-        if (!string.IsNullOrEmpty(summary))
-        {
-            paragraphs.Add(Section("Summary"));
-            paragraphs.Add(Body(summary));
-        }
-
-        // Experience
-        var exp = Items(d.Experience).Where(e => HasText(e["title"]) || HasText(e["company"])).ToList();
-        if (exp.Count > 0)
-        {
-            paragraphs.Add(Section("Experience"));
-            foreach (var e in exp)
-            {
-                var title = S(e["title"]);
-                var company = S(e["company"]);
-                var loc = S(e["location"]);
-                var startDate = S(e["startDate"]);
-                var isCurrent = e["isCurrent"]?.GetValue<bool?>() ?? false;
-                var endDate = isCurrent ? "Present" : (S(e["endDate"]).Length > 0 ? S(e["endDate"]) : "Present");
-                var dateStr = startDate.Length > 0 ? $"{startDate} - {endDate}" : "";
-
-                if (title.Length > 0)
-                    paragraphs.Add(new DocxParagraph { SpacingAfter = 40 }
-                        .Add(new DocxRun { Text = title, Bold = true, Size = Sz(11), Font = "Arial" }));
-                if (company.Length > 0 || dateStr.Length > 0)
-                    paragraphs.Add(Body(string.Join("  |  ", new[] { company, loc, dateStr }.Where(x => x.Length > 0))));
-
-                foreach (var b in Items(e["bullets"] ?? new JsonArray()))
-                {
-                    var bt = S(b["text"] ?? b);
-                    if (bt.Length == 0) continue;
-                    paragraphs.Add(new DocxParagraph { Bullet = true, SpacingAfter = 40 }
-                        .Add(new DocxRun { Text = bt, Size = Sz(10), Font = "Arial" }));
-                }
-                paragraphs.Add(new DocxParagraph { SpacingAfter = 80 });
-            }
-        }
-
-        // Education
-        var edu = Items(d.Education).Where(e => HasText(e["institution"]) || HasText(e["degree"])).ToList();
-        if (edu.Count > 0)
-        {
-            paragraphs.Add(Section("Education"));
-            foreach (var e in edu)
-            {
-                var deg = string.Join(" ", new[] { S(e["degree"]), S(e["field"]) }.Where(x => x.Length > 0));
-                var gpa = HasText(e["gpa"]) ? $" · GPA {S(e["gpa"])}" : "";
-                var dateStr = string.Join(" - ", new[] { S(e["startDate"]), S(e["endDate"]) }.Where(x => x.Length > 0)) + gpa;
-                if (deg.Length > 0)
-                    paragraphs.Add(new DocxParagraph { SpacingAfter = 40 }
-                        .Add(new DocxRun { Text = deg, Bold = true, Size = Sz(11), Font = "Arial" }));
-                if (HasText(e["institution"]) || dateStr.Length > 0)
-                    paragraphs.Add(Body(string.Join("  |  ", new[] { S(e["institution"]), dateStr }.Where(x => x.Length > 0))));
-            }
-        }
-
-        // Skills
-        var skills = Items(d.Skills).Where(g => JsonUtil.StringList(g["items"]).Any(x => !string.IsNullOrWhiteSpace(x))).ToList();
-        if (skills.Count > 0)
-        {
-            paragraphs.Add(Section("Skills"));
-            foreach (var g in skills)
-            {
-                var itemsStr = string.Join(", ", JsonUtil.StringList(g["items"]).Where(x => !string.IsNullOrWhiteSpace(x)));
-                if (itemsStr.Length == 0) continue;
-                paragraphs.Add(new DocxParagraph { SpacingAfter = 60 }
-                    .Add(new DocxRun { Text = $"{S(g["category"])}: ", Bold = true, Size = Sz(10), Font = "Arial" })
-                    .Add(new DocxRun { Text = itemsStr, Size = Sz(10), Font = "Arial" }));
-            }
-        }
-
-        // Certifications
-        var certs = Items(d.Certifications).Where(c => HasText(c["name"])).ToList();
-        if (certs.Count > 0)
-        {
-            paragraphs.Add(Section("Certifications"));
-            foreach (var c in certs)
-            {
-                var parts = string.Join(" - ", new[] { S(c["name"]), S(c["issuer"]) }.Where(x => x.Length > 0));
-                var date = S(c["date"]);
-                paragraphs.Add(Body(date.Length > 0 ? $"{parts} ({date})" : parts));
-            }
-        }
-
-        // Projects
-        var projects = Items(d.Projects).Where(p => HasText(p["name"])).ToList();
-        if (projects.Count > 0)
-        {
-            paragraphs.Add(Section("Projects"));
-            foreach (var pr in projects)
-            {
-                paragraphs.Add(new DocxParagraph { SpacingAfter = 40 }
-                    .Add(new DocxRun { Text = S(pr["name"]), Bold = true, Size = Sz(11), Font = "Arial" }));
-                if (HasText(pr["description"])) paragraphs.Add(Body(S(pr["description"])));
-            }
-        }
-
-        // Languages
-        var langs = Items(d.Languages).Where(l => HasText(l["name"])).ToList();
-        if (langs.Count > 0)
-        {
-            paragraphs.Add(Section("Languages"));
-            paragraphs.Add(Body(string.Join(" | ", langs.Select(l => $"{S(l["name"])} ({S(l["proficiency"])})"))));
-        }
-
-        // Custom Sections
-        foreach (var cs in Items(d.CustomSections).Where(x => HasText(x["title"]) || HasText(x["content"])))
-        {
-            paragraphs.Add(Section(S(cs["title"]).Length > 0 ? S(cs["title"]) : "Additional"));
-            if (HasText(cs["content"])) paragraphs.Add(Body(S(cs["content"])));
-        }
-
-        return DocxBuilder.Build(paragraphs, "Arial", Sz(10));
     }
 }

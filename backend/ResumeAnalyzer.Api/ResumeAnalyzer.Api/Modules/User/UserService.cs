@@ -124,6 +124,7 @@ public class UserService
     /// <summary>Aggregates everything we hold for the user into one exportable object.</summary>
     public async Task<object> ExportData(string userId)
     {
+        var feedbackUserId = Guid.Parse(userId);
         var user = await FindById(userId);
         var resumeIds = await _db.Resumes.Where(r => r.UserId == userId).Select(r => r.Id).ToListAsync();
 
@@ -144,7 +145,7 @@ public class UserService
             resumeDocuments = await _db.ResumeDocuments.AsNoTracking().Where(d => d.UserId == userId).ToListAsync(),
             questionSets = await _db.QuestionSets.AsNoTracking()
                 .Where(q => q.ResumeId != null && resumeIds.Contains(q.ResumeId)).ToListAsync(),
-            feedback = await _db.Feedbacks.AsNoTracking().Where(f => f.UserId == userId).ToListAsync(),
+            feedback = await _db.Feedbacks.AsNoTracking().Where(f => f.UserId == feedbackUserId).ToListAsync(),
             usage = await _db.UsageRecords.AsNoTracking().Where(u => u.UserId == userId).ToListAsync(),
         };
     }
@@ -152,6 +153,7 @@ public class UserService
     /// <summary>Permanently deletes the user and every row tied to them (FK-safe order, atomic).</summary>
     public async Task DeleteAccount(string userId)
     {
+        var feedbackUserId = Guid.Parse(userId);
         var resumeIds = await _db.Resumes.Where(r => r.UserId == userId).Select(r => r.Id).ToListAsync();
 
         await using var tx = await _db.Database.BeginTransactionAsync();
@@ -178,7 +180,7 @@ public class UserService
             await _db.JobEvaluations.Where(j => j.ResumeId != null && resumeIds.Contains(j.ResumeId)).ExecuteDeleteAsync();
         }
         await _db.Resumes.Where(x => x.UserId == userId).ExecuteDeleteAsync();
-        await _db.Feedbacks.Where(x => x.UserId == userId).ExecuteDeleteAsync();
+        await _db.Feedbacks.Where(x => x.UserId == feedbackUserId).ExecuteDeleteAsync();
         await _db.Subscriptions.Where(x => x.UserId == userId).ExecuteDeleteAsync();
         await _db.UsageRecords.Where(x => x.UserId == userId).ExecuteDeleteAsync();
         await _db.Sessions.Where(x => x.UserId == userId).ExecuteDeleteAsync();

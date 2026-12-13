@@ -3,12 +3,29 @@ import {
   signal, computed,
 } from '@angular/core';
 import { CommonModule } from '@angular/common';
+import { FormsModule } from '@angular/forms';
 import { HttpClient } from '@angular/common/http';
 import { inject } from '@angular/core';
 import { trigger, transition, style, animate } from '@angular/animations';
 import { CommonApp } from 'src/app/core/services/common';
 import { OutcomeRec } from 'src/app/core/services/chat-api.service';
 import { AuthRequiredComponent } from 'src/app/shared/components/auth-required/auth-required.component';
+
+interface WeakQuestionItem {
+  question: string;
+  skill: string | null;
+  lastScore: number;
+  lastAttemptedAt: string;
+  daysAgo: number;
+  lastFeedback: string | null;
+  source: string;
+}
+
+interface WeakCardState {
+  answer: string;
+  submitting: boolean;
+  result: { score: number; feedback: string; improvedAnswer: string | null; mastered: boolean } | null;
+}
 
 interface TrendPoint { date: string; value: number; }
 
@@ -55,7 +72,7 @@ function buildChart(points: TrendPoint[], max: number): Chart {
 @Component({
   selector: 'app-insights',
   standalone: true,
-  imports: [CommonModule, AuthRequiredComponent],
+  imports: [CommonModule, FormsModule, AuthRequiredComponent],
   templateUrl: './insights.component.html',
   styleUrls: ['./insights.component.scss'],
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -76,6 +93,17 @@ export class InsightsComponent extends CommonApp implements OnInit {
   readonly error     = signal<string | null>(null);
   readonly recommendations = signal<OutcomeRec[]>([]);   // Phase 15.2
 
+  // Weak Questions to Revisit (merged from Review Queue — Sprint 1)
+  readonly weakQuestions = signal<WeakQuestionItem[]>([]);
+  readonly weakCards     = signal<Record<string, WeakCardState>>({});
+  readonly expandedWeak  = signal<string | null>(null);
+  readonly masteredWeak  = signal<Set<string>>(new Set());
+
+  readonly visibleWeakQuestions = computed(() => {
+    const done = this.masteredWeak();
+    return this.weakQuestions().filter(i => !done.has(i.question));
+  });
+
   readonly isAuthenticated = computed(() => this.authService.role() === 'USER');
 
   // Ring geometry for the readiness hero (r = 52)
@@ -92,8 +120,11 @@ export class InsightsComponent extends CommonApp implements OnInit {
 
   readonly hasAnyData = computed(() => {
     const d = this.data();
-    if (!d) return false;
-    return d.stats.totalAnalyses > 0 || d.stats.totalMocks > 0 || d.readiness.analyses > 0;
+    if (!d) return this.visibleWeakQuestions().length > 0;
+    return d.stats.totalAnalyses > 0
+      || d.stats.totalMocks > 0
+      || d.readiness.analyses > 0
+      || this.visibleWeakQuestions().length > 0;
   });
 
   constructor(override injector: Injector) { super(injector); }
@@ -113,10 +144,58 @@ export class InsightsComponent extends CommonApp implements OnInit {
           this.isLoading.set(false);
         },
       });
-    // Outcome-driven recommendations (Phase 15.2) — best-effort, non-blocking.
-    this.aiChatService.getJobRecommendations().subscribe({
-      next: (r) => this.recommendations.set(r?.recommendations ?? []),
-      error: () => this.recommendations.set([]),
+    // MVP: JobController (/job/recommendations) is disabled for MVP, so skip calling it
+    // to avoid spurious 404 network errors on /insights until Job Tracker returns post-MVP.
+    this.recommendations.set([]);
+
+    // Load weak answers (< 6/10) immediately (days = 0) so users can revisit them directly in Insights
+    this.masteredWeak.set(new Set());
+    this.expandedWeak.set(null);
+    this.aiChatService.getReviewQueue(0).subscribe({
+      next: (q) => {
+        const items: WeakQuestionItem[] = q?.items ?? [];
+        this.weakQuestions.set(items);
+        const map: Record<string, WeakCardState> = {};
+        for (const it of items) map[it.question] = { answer: '', submitting: false, result: null };
+        this.weakCards.set(map);
+      },
+      error: () => this.weakQuestions.set([]),
+    });
+  }
+
+  toggleWeak(question: string) {
+    this.expandedWeak.set(this.expandedWeak() === question ? null : question);
+  }
+
+  weakCard(question: string): WeakCardState {
+    return this.weakCards()[question] ?? { answer: '', submitting: false, result: null };
+  }
+
+  updateWeakAnswer(question: string, value: string) {
+    this.weakCards.update(c => ({ ...c, [question]: { ...this.weakCard(question), answer: value } }));
+  }
+
+  submitWeakRetry(item: WeakQuestionItem) {
+    const state = this.weakCard(item.question);
+    if (!state.answer.trim() || state.submitting) return;
+    this.weakCards.update(c => ({ ...c, [item.question]: { ...state, submitting: true } }));
+
+    this.aiChatService.submitReviewAttempt(item.question, item.skill, state.answer.trim()).subscribe({
+      next: (res: any) => {
+        this.weakCards.update(c => ({
+          ...c,
+          [item.question]: { ...this.weakCard(item.question), submitting: false, result: res },
+        }));
+        if (res?.mastered) {
+          setTimeout(() => {
+            this.masteredWeak.update(s => new Set(s).add(item.question));
+            if (this.expandedWeak() === item.question) this.expandedWeak.set(null);
+          }, 2000);
+        }
+      },
+      error: () => {
+        this.weakCards.update(c => ({ ...c, [item.question]: { ...this.weakCard(item.question), submitting: false } }));
+      },
     });
   }
 

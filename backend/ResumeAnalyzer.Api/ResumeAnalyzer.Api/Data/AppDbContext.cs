@@ -30,7 +30,7 @@ public class AppDbContext : DbContext
     public DbSet<Subscription> Subscriptions => Set<Subscription>();
     public DbSet<UsageRecord> UsageRecords => Set<UsageRecord>();
     public DbSet<ReviewAttempt> ReviewAttempts => Set<ReviewAttempt>();
-    public DbSet<Feedback> Feedbacks => Set<Feedback>();
+    public DbSet<Feedback> Feedbacks { get; set; } = null!;
 
     /// <summary>
     /// Map every JsonNode property to a Postgres jsonb column (string round-trip)

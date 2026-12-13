@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Authentication.Google;
 using Microsoft.AspNetCore.Http.Features;
+using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.FileProviders;
 using QuestPDF.Infrastructure;
@@ -84,6 +85,14 @@ builder.Services.Configure<FormOptions>(options =>
     options.MultipartBodyLengthLimit = 6 * 1024 * 1024;
 });
 
+// ── Forwarded headers (Render / reverse proxy client IP + HTTPS scheme) ───────
+builder.Services.Configure<ForwardedHeadersOptions>(options =>
+{
+    options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+    options.KnownNetworks.Clear();
+    options.KnownProxies.Clear();
+});
+
 // ── Rate limiting — global 60/min; auth 10/min; forgot-password 5/min ─────────
 builder.Services.AddRateLimiter(options =>
 {
@@ -148,6 +157,7 @@ else
 
 // ── HTTP clients ──────────────────────────────────────────────────────────────
 builder.Services.AddHttpClient();
+builder.Services.AddHttpClient("ai");
 builder.Services.AddHttpClient("ollama");
 
 // ── CORS — origin whitelist with credentials (never wildcard) ─────────────────
@@ -212,7 +222,6 @@ builder.Services.AddScoped<InterviewService>();
 builder.Services.AddScoped<ReviewService>();
 builder.Services.AddScoped<SkillMatchService>();
 builder.Services.AddScoped<JobService>();
-builder.Services.AddScoped<EvaluatorService>();
 builder.Services.AddScoped<GapService>();
 builder.Services.AddScoped<CareerService>();
 builder.Services.AddScoped<ChatSessionService>();
@@ -233,25 +242,40 @@ if (app.Configuration.GetValue("Database:AutoMigrate", true))
 }
 
 // ── Pipeline ──────────────────────────────────────────────────────────────────
+app.UseForwardedHeaders();                      // must run before logging, rate limiting, and OAuth
 app.UseMiddleware<RequestLoggingMiddleware>();  // outermost: correlation scope wraps everything
 app.UseMiddleware<ErrorHandlingMiddleware>();
 
-app.UseSwagger();
-app.UseSwaggerUI(options => options.RoutePrefix = "swagger");
-
-// Serve uploaded files (avatars, etc.) as static assets
-var uploadsDir = Path.Combine(Directory.GetCurrentDirectory(), "uploads");
-Directory.CreateDirectory(uploadsDir);
-app.UseStaticFiles(new StaticFileOptions
+if (app.Environment.IsDevelopment())
 {
-    FileProvider = new PhysicalFileProvider(uploadsDir),
-    RequestPath = "/uploads",
-});
+    app.UseSwagger();
+    app.UseSwaggerUI(options => options.RoutePrefix = "swagger");
+}
+
+// Serve uploaded files (avatars, etc.) locally only when using the local disk driver.
+// In production, avatars & resumes live in Supabase Storage.
+if (storageProvider.Equals("local", StringComparison.OrdinalIgnoreCase))
+{
+    var uploadsDir = Path.Combine(Directory.GetCurrentDirectory(), "uploads");
+    Directory.CreateDirectory(uploadsDir);
+    app.UseStaticFiles(new StaticFileOptions
+    {
+        FileProvider = new PhysicalFileProvider(uploadsDir),
+        RequestPath = "/uploads",
+    });
+}
 
 app.UseCors();
 app.UseRateLimiter();
 app.UseAuthentication();
 app.UseAuthorization();
+
+// Unauthenticated, non-rate-limited health probe for Render / container orchestrators
+app.MapGet("/health", () => Results.Ok(new
+{
+    status = "ok",
+    timestamp = DateTime.UtcNow,
+})).DisableRateLimiting();
 
 app.MapControllers();
 

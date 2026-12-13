@@ -8,4 +8,10 @@ namespace ResumeAnalyzer.Api.Core.Email;
 public interface IEmailSender
 {
     Task SendAsync(string toEmail, string subject, string htmlBody, string textBody);
+
+    async Task<bool> SendWithResultAsync(string toEmail, string subject, string htmlBody, string textBody)
+    {
+        await SendAsync(toEmail, subject, htmlBody, textBody);
+        return true;
+    }
 }

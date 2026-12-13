@@ -1,4 +1,6 @@
+using System.Security.Cryptography;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Memory;
 using ResumeAnalyzer.Api.Common;
 using ResumeAnalyzer.Api.Core.Email;
 using ResumeAnalyzer.Api.Data;
@@ -10,27 +12,35 @@ public record OAuthProfile(string Email, string? Name, string? AvatarUrl, string
 /// <summary>Port of backend/src/modules/auth/auth.service.ts (bcrypt + OTP reset).</summary>
 public class AuthService
 {
+    private const int MaxOtpAttempts = 5;
+
     private readonly AppDbContext _db;
     private readonly IEmailSender _email;
+    private readonly IMemoryCache _cache;
     private readonly ILogger<AuthService> _logger;
 
-    public AuthService(AppDbContext db, IEmailSender email, ILogger<AuthService> logger)
+    public AuthService(AppDbContext db, IEmailSender email, IMemoryCache cache, ILogger<AuthService> logger)
     {
         _db = db;
         _email = email;
+        _cache = cache;
         _logger = logger;
     }
+
+    private static string NormalizeEmail(string email) => email.Trim().ToLowerInvariant();
+    private static string OtpAttemptKey(string normalizedEmail) => $"otp_fail:{normalizedEmail}";
 
     // ── Email/Password Registration ──────────────────────────────────────────
 
     public async Task<User> Register(string email, string password, string name)
     {
-        var existing = await _db.Users.FirstOrDefaultAsync(u => u.Email == email);
+        var normalized = NormalizeEmail(email);
+        var existing = await _db.Users.FirstOrDefaultAsync(u => u.Email.ToLower() == normalized);
         if (existing != null) throw new BadRequestException("Email already registered");
 
         var user = new User
         {
-            Email = email,
+            Email = normalized,
             Name = name,
             PasswordHash = BCrypt.Net.BCrypt.HashPassword(password, 10),
             Provider = "email",
@@ -47,7 +57,8 @@ public class AuthService
 
     public async Task<User> ValidatePassword(string email, string password)
     {
-        var user = await _db.Users.FirstOrDefaultAsync(u => u.Email == email);
+        var normalized = NormalizeEmail(email);
+        var user = await _db.Users.FirstOrDefaultAsync(u => u.Email.ToLower() == normalized);
         if (user == null || user.PasswordHash == null)
             throw new UnauthorizedException("Invalid credentials");
 
@@ -64,7 +75,8 @@ public class AuthService
 
     public async Task<User> FindOrCreateUser(OAuthProfile profile)
     {
-        var existing = await _db.Users.FirstOrDefaultAsync(u => u.Email == profile.Email);
+        var normalized = NormalizeEmail(profile.Email);
+        var existing = await _db.Users.FirstOrDefaultAsync(u => u.Email.ToLower() == normalized);
         if (existing != null)
         {
             existing.Name = profile.Name ?? existing.Name;
@@ -80,7 +92,7 @@ public class AuthService
 
         var user = new User
         {
-            Email = profile.Email,
+            Email = normalized,
             Name = profile.Name,
             AvatarUrl = profile.AvatarUrl,
             Provider = profile.Provider,
@@ -100,22 +112,24 @@ public class AuthService
     public async Task<string> RequestPasswordReset(string email)
     {
         const string genericMessage = "If an account with that email exists, a 6-digit reset code has been sent.";
-        var user = await _db.Users.FirstOrDefaultAsync(u => u.Email == email);
+        var normalized = NormalizeEmail(email);
+        var user = await _db.Users.FirstOrDefaultAsync(u => u.Email.ToLower() == normalized);
 
         // Always respond generically — don't leak whether the email exists
         if (user == null || user.Provider != "email") return genericMessage;
 
-        var otp = Random.Shared.Next(100000, 1000000).ToString();
+        var otp = RandomNumberGenerator.GetInt32(100000, 1000000).ToString();
         user.PasswordResetToken = BCrypt.Net.BCrypt.HashPassword(otp, 10);
         user.PasswordResetExpiry = DateTime.UtcNow.AddMinutes(15);
         await _db.SaveChangesAsync();
 
+        _cache.Remove(OtpAttemptKey(normalized));
         _logger.LogInformation("[Auth] password reset OTP generated for userId={Id}", user.Id);
 
         // Send the OTP email (console driver logs it in dev; Resend sends it in prod).
         // Failures are swallowed inside the sender so we never leak account existence.
         var (subject, html, text) = PasswordResetEmail(otp);
-        await _email.SendAsync(email, subject, html, text);
+        await _email.SendAsync(user.Email, subject, html, text);
 
         return genericMessage;
     }
@@ -161,24 +175,45 @@ public class AuthService
 
     public async Task ResetPassword(string email, string code, string newPassword)
     {
-        if (string.IsNullOrEmpty(email)) throw new BadRequestException("Email is required");
+        const string invalidCodeMsg = "Invalid or expired reset code.";
+        if (string.IsNullOrWhiteSpace(email)) throw new BadRequestException("Email is required");
         if (string.IsNullOrEmpty(code) || !System.Text.RegularExpressions.Regex.IsMatch(code, @"^\d{6}$"))
             throw new BadRequestException("Enter a valid 6-digit code");
 
-        var user = await _db.Users.FirstOrDefaultAsync(u => u.Email == email);
+        var normalized = NormalizeEmail(email);
+        var user = await _db.Users.FirstOrDefaultAsync(u => u.Email.ToLower() == normalized);
         if (user == null || user.PasswordResetToken == null)
-            throw new NotFoundException("No reset request found for this email. Please request a new code.");
+            throw new BadRequestException(invalidCodeMsg);
 
         if (user.PasswordResetExpiry != null && DateTime.UtcNow > user.PasswordResetExpiry)
-            throw new BadRequestException("Reset code has expired. Please request a new one.");
+        {
+            user.PasswordResetToken = null;
+            user.PasswordResetExpiry = null;
+            await _db.SaveChangesAsync();
+            throw new BadRequestException(invalidCodeMsg);
+        }
 
         if (!BCrypt.Net.BCrypt.Verify(code, user.PasswordResetToken))
-            throw new BadRequestException("Invalid code. Please check your email and try again.");
+        {
+            var key = OtpAttemptKey(normalized);
+            var attempts = _cache.Get<int>(key) + 1;
+            _cache.Set(key, attempts, TimeSpan.FromMinutes(15));
+            if (attempts >= MaxOtpAttempts)
+            {
+                user.PasswordResetToken = null;
+                user.PasswordResetExpiry = null;
+                await _db.SaveChangesAsync();
+                _cache.Remove(key);
+                throw new BadRequestException("Too many invalid attempts. Please request a new reset code.");
+            }
+            throw new BadRequestException(invalidCodeMsg);
+        }
 
         user.PasswordHash = BCrypt.Net.BCrypt.HashPassword(newPassword, 10);
         user.PasswordResetToken = null;
         user.PasswordResetExpiry = null;
         await _db.SaveChangesAsync();
+        _cache.Remove(OtpAttemptKey(normalized));
 
         _logger.LogInformation("[Auth] password reset successful userId={Id}", user.Id);
     }

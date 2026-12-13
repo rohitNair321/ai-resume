@@ -43,8 +43,8 @@ export const PLAN_TIERS: PlanTier[] = [
       'All interview questions + evaluations',
       'Full 4-week prep roadmap',
       'Resume tailoring + cover letters',
-      'PDF / DOCX / Naukri exports',
-      'Naukri & Workday ATS',
+      'PDF / DOCX',
+      'Workday ATS',
     ],
   },
   {

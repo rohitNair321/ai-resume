@@ -55,7 +55,9 @@ public class AiService
     private HttpClient Client()
     {
         var client = _httpFactory.CreateClient("ai");
-        client.Timeout = TimeSpan.FromMinutes(10); // local models can be slow
+        var defaultSeconds = Provider.Equals("ollama", StringComparison.OrdinalIgnoreCase) ? 300 : 90;
+        var timeoutSeconds = _config.GetValue<int?>("Ai:TimeoutSeconds") ?? defaultSeconds;
+        client.Timeout = TimeSpan.FromSeconds(Math.Clamp(timeoutSeconds, 15, 600));
         return client;
     }
 
@@ -254,8 +256,9 @@ public class AiService
                 try { return JsonNode.Parse(match.Value)!; }
                 catch
                 {
-                    // Remove trailing commas before closing braces/brackets; single → double quotes
-                    var cleaned = Regex.Replace(match.Value, @",\s*([}\]])", "$1").Replace('\'', '"');
+                    // Remove trailing commas before closing braces/brackets without corrupting
+                    // valid English apostrophes (e.g. "candidate's", "don't") inside JSON strings.
+                    var cleaned = Regex.Replace(match.Value, @",\s*([}\]])", "$1");
                     try { return JsonNode.Parse(cleaned)!; }
                     catch
                     {

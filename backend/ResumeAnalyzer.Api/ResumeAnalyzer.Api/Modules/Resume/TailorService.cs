@@ -204,34 +204,6 @@ Include at most 3 sections. Each section should have 3–6 bullets.";
         return DocxBuilder.Build(paragraphs, tpl.BodyFont, tpl.BodySize);
     }
 
-    // Naukri/RChilli-safe single-column DOCX
-    public byte[] ExportNaukriDocx(TailorResult result)
-    {
-        var paragraphs = new List<DocxParagraph>
-        {
-            new DocxParagraph { SpacingAfter = 120 }
-                .Add(new DocxRun { Text = result.CandidateName, Bold = true, Size = 28, Font = "Arial" }),
-            new DocxParagraph { SpacingAfter = 160 }
-                .Add(new DocxRun { Text = new string('─', 60), Size = 20, Font = "Arial" }),
-        };
-
-        foreach (var section in result.Sections)
-        {
-            paragraphs.Add(new DocxParagraph { SpacingBefore = 240, SpacingAfter = 80 }
-                .Add(new DocxRun { Text = section.Title.ToUpperInvariant(), Bold = true, Size = 22, Font = "Arial" }));
-
-            foreach (var bullet in section.Bullets)
-            {
-                var text = bullet.Approved ? bullet.Rewritten : bullet.Original;
-                if (string.IsNullOrWhiteSpace(text)) continue;
-                paragraphs.Add(new DocxParagraph { Bullet = true, SpacingAfter = 60 }
-                    .Add(new DocxRun { Text = text.Trim(), Size = 20, Font = "Arial" }));
-            }
-        }
-
-        return DocxBuilder.Build(paragraphs, "Arial", 20);
-    }
-
     public byte[] ExportPdf(TailorResult result)
     {
         var document = Document.Create(container =>

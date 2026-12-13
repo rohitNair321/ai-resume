@@ -15,7 +15,6 @@ import { CommonApp } from 'src/app/core/services/common';
 import { NavigationComponent } from 'src/app/shared/components/navigation/navigation.component';
 import { SidebarComponent } from 'src/app/shared/components/sidebar/sidebar.component';
 import { FooterComponent } from 'src/app/shared/components/footer/footer.component';
-import { WorkflowFabComponent } from 'src/app/shared/components/workflow-fab/workflow-fab.component';
 import { UpgradeModalComponent } from 'src/app/shared/components/upgrade-modal/upgrade-modal.component';
 import { ConfirmationService } from 'primeng/api';
 import { ConfirmDialogModule } from 'primeng/confirmdialog';
@@ -31,7 +30,6 @@ const MOBILE_BREAKPOINT = 900;
     NavigationComponent,
     SidebarComponent,
     // FooterComponent,
-    WorkflowFabComponent,
     UpgradeModalComponent,
     ConfirmDialogModule,
   ],

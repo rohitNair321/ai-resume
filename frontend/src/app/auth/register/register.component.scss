@@ -1,3 +1,5 @@
+@use '../auth-redesign';
+
 .auth-shell {
   min-height: 100vh;
   display: flex;
@@ -395,3 +397,4 @@
 
   &:hover { text-decoration: underline; }
 }
+

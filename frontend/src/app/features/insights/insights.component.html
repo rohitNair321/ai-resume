@@ -245,6 +245,65 @@
     </section>
     }
 
+    <!-- ── Weak Questions to Revisit (merged Review Queue) ──────────── -->
+    @if (visibleWeakQuestions().length > 0) {
+    <section class="weak-card" @fadeUp>
+      <div class="gaps-head">
+        <span class="material-icons">repeat</span>
+        <div>
+          <p class="gaps-title">Weak questions to revisit ({{ visibleWeakQuestions().length }})</p>
+          <p class="gaps-sub">Questions where you scored below 6/10 across assessments and mock interviews. Retry to mark them mastered.</p>
+        </div>
+      </div>
+
+      <div class="weak-list">
+        @for (item of visibleWeakQuestions(); track item.question) {
+        <div class="weak-item" [class.weak-item--mastered]="weakCard(item.question).result?.mastered">
+          <button type="button" class="weak-item__head" (click)="toggleWeak(item.question)">
+            <div class="weak-item__main">
+              @if (item.skill) { <span class="weak-chip">{{ item.skill }}</span> }
+              <p class="weak-item__q">{{ item.question }}</p>
+            </div>
+            <div class="weak-item__side">
+              <span class="weak-score" [class]="scoreClass(item.lastScore, 10)">{{ item.lastScore }}/10</span>
+              <span class="material-icons">{{ expandedWeak() === item.question ? 'expand_less' : 'expand_more' }}</span>
+            </div>
+          </button>
+
+          @if (expandedWeak() === item.question) {
+          <div class="weak-item__body">
+            @if (item.lastFeedback) {
+            <p class="weak-item__prev"><strong>Previous feedback:</strong> {{ item.lastFeedback }}</p>
+            }
+            <textarea class="weak-textarea" rows="3"
+              [ngModel]="weakCard(item.question).answer"
+              (ngModelChange)="updateWeakAnswer(item.question, $event)"
+              placeholder="Write a stronger answer covering what you missed…"></textarea>
+            <div class="weak-actions">
+              <button type="button" class="cta-btn"
+                [disabled]="weakCard(item.question).submitting || !weakCard(item.question).answer.trim()"
+                (click)="submitWeakRetry(item)">
+                {{ weakCard(item.question).submitting ? 'Evaluating…' : 'Submit Retry' }}
+              </button>
+            </div>
+
+            @if (weakCard(item.question).result; as res) {
+            <div class="weak-result" [class.weak-result--pass]="res.mastered">
+              <strong>{{ res.score }}/10 — {{ res.mastered ? 'Mastered! Clearing from list…' : 'Keep sharpening' }}</strong>
+              <p>{{ res.feedback }}</p>
+              @if (res.improvedAnswer) {
+              <p class="weak-model"><em>Model answer:</em> {{ res.improvedAnswer }}</p>
+              }
+            </div>
+            }
+          </div>
+          }
+        </div>
+        }
+      </div>
+    </section>
+    }
+
     }
 
   }

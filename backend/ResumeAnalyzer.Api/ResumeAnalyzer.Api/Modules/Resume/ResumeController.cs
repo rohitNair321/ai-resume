@@ -82,6 +82,44 @@ public class ResumeController : ControllerBase
         return Ok((await _resumeService.ExtractResume(file!, session.UserId, session.Token)).ToResponse());
     }
 
+    [HttpGet("mine")]
+    [AuthGuard]
+    public async Task<IActionResult> ListUserResumes()
+    {
+        var data = await _resumeService.GetUserResumes(HttpContext.RequiredUser().Id);
+        return Ok(new { statusCode = 200, message = "Saved resumes retrieved", data });
+    }
+
+    [HttpGet("{id}")]
+    public async Task<IActionResult> GetParsedResume(string id)
+    {
+        var session = await _sessionService.GetSession(Request)
+            ?? throw new UnauthorizedException("An active session is required");
+        var resume = await _resumeService.GetParsedResume(id, session.UserId, session.Token);
+        return Ok(new
+        {
+            statusCode = 200,
+            message = "Parsed resume retrieved",
+            data = new
+            {
+                resume.Id,
+                resume.FileName,
+                resume.RawText,
+                resume.Name,
+                resume.Email,
+                resume.Phone,
+                resume.Location,
+                resume.Summary,
+                resume.Skills,
+                resume.Experience,
+                resume.Education,
+                resume.TotalYearsExperience,
+                resume.SeniorityLevel,
+                resume.CreatedAt,
+            },
+        });
+    }
+
     public static async Task ValidatePdfUpload(IFormFile? file)
     {
         if (file == null || file.Length == 0 || file.Length > MaxUploadBytes)

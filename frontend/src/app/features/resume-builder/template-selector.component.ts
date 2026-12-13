@@ -31,6 +31,7 @@ const TEMPLATE_KEYS = ['classic', 'modern', 'minimal', 'professional', 'tech', '
             <iframe
               class="template-thumb__frame"
               [srcdoc]="thumbnailDoc(key)"
+              sandbox=""
               scrolling="no"
               tabindex="-1"
               title="{{ key }} template preview"

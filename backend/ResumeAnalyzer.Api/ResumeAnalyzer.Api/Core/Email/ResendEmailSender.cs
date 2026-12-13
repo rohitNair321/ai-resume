@@ -28,6 +28,11 @@ public class ResendEmailSender : IEmailSender
 
     public async Task SendAsync(string toEmail, string subject, string htmlBody, string textBody)
     {
+        await SendWithResultAsync(toEmail, subject, htmlBody, textBody);
+    }
+
+    public async Task<bool> SendWithResultAsync(string toEmail, string subject, string htmlBody, string textBody)
+    {
         var payload = new JsonObject
         {
             ["from"] = From,
@@ -51,10 +56,11 @@ public class ResendEmailSender : IEmailSender
             // password-reset request (which always returns a generic success message).
             _logger.LogError("[Email:resend] send to {To} failed ({Status}): {Body}",
                 toEmail, (int)res.StatusCode, body);
-            return;
+            return false;
         }
 
         _logger.LogInformation("[Email:resend] sent to {To} subject=\"{Subject}\"", toEmail, subject);
+        return true;
     }
 
     private string Require(string path)

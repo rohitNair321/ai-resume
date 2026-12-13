@@ -317,4 +317,9 @@ export class SettingsComponent implements OnInit {
   }
 
   goBack(): void { this.router.navigate(['/']); }
+
+  convertGuestToAccount(): void {
+    // Registration preserves the active guest cookie; the backend upgrades that session on success.
+    this.router.navigate(['/auth/register'], { queryParams: { migration: 'guest' } });
+  }
 }

@@ -1,12 +1,14 @@
-@if (alertService.isOpen()) {
-<div class="alert-container" [ngClass]="alertService.type()">
+<div class="alert-container" [ngClass]="[alertService.type(), alertService.isOpen() ? 'alert-container--visible' : '']"
+  [attr.aria-hidden]="!alertService.isOpen()" [attr.role]="alertService.type() === 'error' ? 'alert' : 'status'"
+  [attr.aria-live]="alertService.type() === 'error' ? 'assertive' : 'polite'">
   <div class="alert-content">
-    <i class="material-icons">{{ icon }}</i>
+    <span class="alert-icon-ring" aria-hidden="true">
+      <i class="material-icons">{{ icon }}</i>
+    </span>
     <span class="message">{{ alertService.message() }}</span>
   </div>
-  <button class="close-btn" (click)="alertService.close()">
-    <i class="material-icons">close</i>
+  <button class="close-btn" (click)="alertService.close()" aria-label="Dismiss notification" type="button">
+    <i class="material-icons" aria-hidden="true">close</i>
   </button>
-  <div class="progress-bar"></div>
+  @if (alertService.isOpen()) { <div class="progress-bar"></div> }
 </div>
-}

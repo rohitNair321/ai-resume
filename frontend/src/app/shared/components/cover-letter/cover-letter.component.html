@@ -17,13 +17,26 @@
       <button class="tone-chip"
         [class.tone-chip--active]="selectedTone() === t.id"
         [title]="t.desc"
-        (click)="selectedTone.set(t.id); generate()">
+        (click)="selectTone(t.id)">
         <span class="material-icons">{{ t.icon }}</span>
         {{ t.label }}
       </button>
       }
     </div>
   </div>
+
+  <!-- ── Opt-in Generate CTA (cached per tone, zero repeat AI calls) ──── -->
+  @if (!letterText() && !isLoading() && !error()) {
+  <div class="cl-loading">
+    <p>Pick a tone above and generate your tailored cover letter — cached automatically when you switch tabs.</p>
+    <button type="button" class="cl-btn cl-btn--regen"
+      [disabled]="!resumeId || !jobDescription"
+      (click)="generate()">
+      <span class="material-icons">auto_awesome</span>
+      Generate Cover Letter
+    </button>
+  </div>
+  }
 
   <!-- ── Loading ─────────────────────────────────────────────────────── -->
   @if (isLoading()) {
@@ -67,7 +80,7 @@
     <textarea
       class="cl-textarea"
       [value]="letterText()"
-      (input)="letterText.set($any($event.target).value)"
+      (input)="onLetterEdit($any($event.target).value)"
       spellcheck="true"
       rows="18">
     </textarea>

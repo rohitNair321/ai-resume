@@ -8,8 +8,8 @@
   display: flex;
   flex-direction: column;
   width: var(--sidebar-width);
-  background: var(--surface);
-  border-right: 1px solid var(--border-light);
+  background: var(--background, var(--surface));
+  border-right: 1px solid var(--border);
   transition: width var(--layout-transition);
   overflow: hidden;
 }
@@ -48,23 +48,24 @@
 }
 
 .sidebar__link:hover {
-  background: var(--surface-alt, rgba(0, 0, 0, 0.06));
-  color: var(--brand-6, #6c63ff);
+  background: color-mix(in srgb, var(--primary-glow) 65%, var(--surface));
+  color: var(--primary);
 }
 
 .sidebar__link:hover .sidebar__icon {
-  color: var(--brand-6, #6c63ff);
+  color: var(--primary);
 }
 
 /* Active nav item — brand-tinted highlight */
 .sidebar__link.active-item {
-  background: rgba(0, 0, 0, 0.05);
-  color: var(--brand-6);
+  background: color-mix(in srgb, var(--primary-glow) 75%, var(--surface));
+  color: var(--primary);
   font-weight: 500;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--primary) 12%, transparent);
 }
 
 .sidebar__link.active-item .sidebar__icon {
-  color: var(--brand-6);
+  color: var(--primary);
 }
 
 /* "New Analysis" primary action button */
@@ -101,6 +102,40 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.sidebar__link--disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+  pointer-events: auto;
+  &:hover {
+    background: transparent;
+    color: var(--text-primary);
+    .sidebar__icon { color: inherit; }
+  }
+}
+
+.sidebar__badge {
+  margin-left: auto;
+  padding: 0.12rem 0.45rem;
+  border-radius: 999px;
+  font-size: 0.65rem;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  flex-shrink: 0;
+
+  &--soon {
+    background: var(--surface-alt);
+    color: var(--text-muted);
+    border: 1px solid var(--border);
+  }
+
+  &--preview {
+    background: color-mix(in srgb, var(--primary) 14%, transparent);
+    color: var(--primary);
+    border: 1px solid color-mix(in srgb, var(--primary) 30%, transparent);
+  }
 }
 
 .sidebar__chevron {
@@ -398,8 +433,11 @@
 }
 
 @media (max-width: 900px) {
+  .sidebar__profile-card { display: none; }
   .sidebar {
-    width: var(--sidebar-width) !important;
+    width: 100% !important;
+    border: 0;
+    border-radius: inherit;
   }
 }
 
@@ -659,3 +697,10 @@
   &--collapsed { flex-direction: column; align-items: stretch; }
 }
 .sidebar__bell { flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center; }
+
+.sidebar__link:focus-visible,
+.sidebar__profile-trigger:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+  box-shadow: 0 0 0 4px var(--primary-glow);
+}

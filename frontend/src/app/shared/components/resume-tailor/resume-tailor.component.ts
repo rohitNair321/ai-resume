@@ -6,6 +6,7 @@ import { CommonModule } from '@angular/common';
 import { HttpClient } from '@angular/common/http';
 import { inject } from '@angular/core';
 import { CommonApp } from 'src/app/core/services/common';
+import { AnalysisStateService } from 'src/app/core/services/analysis-state.service';
 import { trigger, transition, style, animate } from '@angular/animations';
 
 interface BulletDiff {
@@ -46,24 +47,25 @@ export class ResumeTailorComponent extends CommonApp implements OnChanges {
   @Input() jobDescription = '';
 
   private readonly http = inject(HttpClient);
+  private readonly analysisState = inject(AnalysisStateService);
 
-  readonly isLoading        = signal(false);
-  readonly isExporting      = signal(false);
-  readonly isExportingPdf   = signal(false);
+  readonly isLoading = signal(false);
+  readonly isExporting = signal(false);
+  readonly isExportingPdf = signal(false);
   readonly isExportingNaukri = signal(false);
-  readonly result           = signal<TailorResult | null>(null);
-  readonly error            = signal<string | null>(null);
+  readonly result = signal<TailorResult | null>(null);
+  readonly error = signal<string | null>(null);
   readonly selectedTemplate = signal('classic');
 
   readonly templates = [
-    { id: 'classic',      label: 'Classic',      desc: 'Calibri, blue headers' },
-    { id: 'modern',       label: 'Modern',       desc: 'Arial, bold blue accents' },
-    { id: 'minimal',      label: 'Minimal',      desc: 'Clean, max white space' },
+    { id: 'classic', label: 'Classic', desc: 'Calibri, blue headers' },
+    { id: 'modern', label: 'Modern', desc: 'Arial, bold blue accents' },
+    { id: 'minimal', label: 'Minimal', desc: 'Clean, max white space' },
     { id: 'professional', label: 'Professional', desc: 'Times New Roman, formal' },
-    { id: 'tech',         label: 'Tech',         desc: 'Monospace, green headers' },
-    { id: 'creative',     label: 'Creative',     desc: 'Trebuchet, purple accents' },
-    { id: 'executive',    label: 'Executive',    desc: 'Garamond, premium feel' },
-    { id: 'compact',      label: 'Compact',      desc: 'Dense, space-efficient' },
+    { id: 'tech', label: 'Tech', desc: 'Monospace, green headers' },
+    { id: 'creative', label: 'Creative', desc: 'Trebuchet, purple accents' },
+    { id: 'executive', label: 'Executive', desc: 'Garamond, premium feel' },
+    { id: 'compact', label: 'Compact', desc: 'Dense, space-efficient' },
   ];
 
   readonly approvedCount = computed(() => {
@@ -81,8 +83,12 @@ export class ResumeTailorComponent extends CommonApp implements OnChanges {
   constructor(override injector: Injector) { super(injector); }
 
   ngOnChanges() {
-    if (this.resumeId && this.jobDescription && !this.result()) {
-      this.tailor();
+    // Restore cached tailored bullets immediately without firing a repeat LLM call.
+    if (this.resumeId && this.jobDescription) {
+      const cached = this.analysisState.getTailor<TailorResult>(this.resumeId, this.jobDescription);
+      this.result.set(cached);
+    } else {
+      this.result.set(null);
     }
   }
 
@@ -92,13 +98,18 @@ export class ResumeTailorComponent extends CommonApp implements OnChanges {
     this.error.set(null);
     this.result.set(null);
 
+    const rid = this.resumeId;
+    const jd = this.jobDescription;
+
     this.http.post<any>(
       `${this.appService.api.resume}/tailor`,
-      { resumeId: this.resumeId, jobDescription: this.jobDescription },
+      { resumeId: rid, jobDescription: jd },
       { withCredentials: true },
     ).subscribe({
       next: (res) => {
-        this.result.set(res.data ?? res);
+        const data: TailorResult = res.data ?? res;
+        this.result.set(data);
+        this.analysisState.setTailor(rid, jd, data);
         this.isLoading.set(false);
       },
       error: (err) => {
@@ -120,20 +131,28 @@ export class ResumeTailorComponent extends CommonApp implements OnChanges {
           ),
         };
       });
-      return { ...r, sections };
+      const updated = { ...r, sections };
+      if (this.resumeId && this.jobDescription) {
+        this.analysisState.setTailor(this.resumeId, this.jobDescription, updated);
+      }
+      return updated;
     });
   }
 
   approveAll() {
     this.result.update(r => {
       if (!r) return r;
-      return {
+      const updated = {
         ...r,
         sections: r.sections.map(s => ({
           ...s,
           bullets: s.bullets.map(b => ({ ...b, approved: true })),
         })),
       };
+      if (this.resumeId && this.jobDescription) {
+        this.analysisState.setTailor(this.resumeId, this.jobDescription, updated);
+      }
+      return updated;
     });
   }
 
@@ -166,7 +185,7 @@ export class ResumeTailorComponent extends CommonApp implements OnChanges {
     });
   }
 
-  downloadDocx()        { this._download('export/docx',        'docx', this.isExporting,      true); }
-  downloadPdf()         { this._download('export/pdf',         'pdf',  this.isExportingPdf,   false); }
-  downloadNaukriDocx()  { this._download('export/naukri-docx', 'docx', this.isExportingNaukri, false); }
+  downloadDocx() { this._download('export/docx', 'docx', this.isExporting, true); }
+  downloadPdf() { this._download('export/pdf', 'pdf', this.isExportingPdf, false); }
+  // downloadNaukriDocx() { this._download('export/naukri-docx', 'docx', this.isExportingNaukri, false); }
 }

@@ -17,16 +17,21 @@ services:
     dockerContext: ./backend
     region: singapore            # closest Render region to ap-south-1 Supabase
     plan: starter
-    healthCheckPath: /swagger/index.html
+    healthCheckPath: /health
     envVars:
       - key: ASPNETCORE_ENVIRONMENT
         value: Production
       - key: ConnectionStrings__Default
         sync: false              # Supabase Session pooler string
+      # Free testing default: NVIDIA NIM (https://build.nvidia.com — ~40 RPM free dev tier, no card needed)
+      # To switch later when investing in paid tier: change Ai__Provider to `groq` or `gemini`
+      # and replace the secret with `Ai__Groq__ApiKey` or `Ai__Gemini__ApiKey`.
       - key: Ai__Provider
         value: nvidia
       - key: Ai__Nvidia__ApiKey
         sync: false
+      - key: Rag__Enabled
+        value: "false"           # Enable only when Qdrant Cloud URL & API key are configured
       - key: Storage__Provider
         value: supabase
       - key: Storage__Supabase__ProjectUrl
@@ -42,8 +47,6 @@ services:
       - key: Google__ClientId
         sync: false
       - key: Google__ClientSecret
-        sync: false
-      - key: JobApis__JSearchApiKey
         sync: false
       # Wired automatically from the frontend service URL:
       - key: App__FrontendUrl

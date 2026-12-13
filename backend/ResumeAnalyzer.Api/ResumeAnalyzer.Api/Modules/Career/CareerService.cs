@@ -81,8 +81,8 @@ public class CareerService
         }
 
         var jobMatch = await _jobService.MatchJob(skills, jobDescription, resume.Id);
-        var questions = await _interviewService.GenerateQuestions(skills, resumeId: resume.Id);
-        await SavePipelineSession(resume.Id, jobDescription, jobMatch, questions);
+        var questions = await _interviewService.GenerateQuestions(skills, resumeId: resume.Id, sessionId: sessionId, userId: userId);
+        await SavePipelineSession(resume.Id, jobDescription, jobMatch, questions, userId: userId, sessionId: sessionId);
 
         return new
         {
@@ -172,7 +172,7 @@ public class CareerService
             InterviewService.GenerateQuestionsResult questions;
             try
             {
-                questions = await _interviewService.GenerateQuestions(skills, resumeId: resume.Id);
+                questions = await _interviewService.GenerateQuestions(skills, resumeId: resume.Id, sessionId: sessionId, userId: userId);
             }
             catch (Exception err)
             {
@@ -197,7 +197,7 @@ public class CareerService
             {
                 gapResult = await _gapService.AnalyzeGaps(
                     resume.Id,
-                    null,   // userId — unknown until session saved; linked later
+                    userId,
                     null,   // chatSessionId — linked after session created
                     JsonUtil.StringList(jobMatch.MatchedSkills),
                     JsonUtil.StringList(jobMatch.MissingSkills),
@@ -223,7 +223,7 @@ public class CareerService
                 {
                     using var scope = _scopeFactory.CreateScope();
                     var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-                    await SavePipelineSessionScoped(db, resumeId, jd, matchScore, questionCount, gapId);
+                    await SavePipelineSessionScoped(db, resumeId, jd, matchScore, questionCount, gapId, userId, sessionId);
                 }
                 catch (Exception err)
                 {
@@ -262,17 +262,21 @@ public class CareerService
 
     private async Task SavePipelineSession(
         string resumeId, string jobDescription, JobMatchResult jobMatch,
-        InterviewService.GenerateQuestionsResult questions, string? gapAnalysisId = null)
+        InterviewService.GenerateQuestionsResult questions, string? gapAnalysisId = null,
+        string? userId = null, string? sessionId = null)
     {
-        await SavePipelineSessionScoped(_db, resumeId, jobDescription, jobMatch.MatchScore, questions.TotalCount, gapAnalysisId);
+        await SavePipelineSessionScoped(_db, resumeId, jobDescription, jobMatch.MatchScore, questions.TotalCount, gapAnalysisId, userId, sessionId);
     }
 
     private static async Task SavePipelineSessionScoped(
         AppDbContext db, string resumeId, string jobDescription,
-        double matchScore, int questionCount, string? gapAnalysisId)
+        double matchScore, int questionCount, string? gapAnalysisId,
+        string? userId = null, string? sessionId = null)
     {
         var session = new PipelineSession
         {
+            UserId = userId,
+            SessionId = sessionId,
             ResumeId = resumeId,
             JobDescription = jobDescription.Substring(0, Math.Min(jobDescription.Length, 5000)),
             MatchScore = matchScore,
@@ -478,7 +482,7 @@ Week 4: mock interviews, system design practice, resume polish for {targetCompan
     {
         var roadmap = await _db.PrepRoadmaps.AsNoTracking().FirstOrDefaultAsync(r => r.Id == roadmapId);
         if (roadmap == null) throw new NotFoundException("Roadmap not found");
-        if (roadmap.UserId != null && roadmap.UserId != userId) throw new ForbiddenException();
+        if (roadmap.UserId != userId) throw new ForbiddenException();
 
         // Upsert on (roadmapId, week, taskIndex)
         var progress = await _db.PrepRoadmapProgresses
@@ -509,7 +513,7 @@ Week 4: mock interviews, system design practice, resume polish for {targetCompan
             .Include(r => r.Progress.Where(p => p.UserId == userId))
             .FirstOrDefaultAsync(r => r.Id == roadmapId);
         if (roadmap == null) throw new NotFoundException("Roadmap not found");
-        if (roadmap.UserId != null && roadmap.UserId != userId) throw new ForbiddenException();
+        if (roadmap.UserId != userId) throw new ForbiddenException();
         return roadmap;
     }
 
@@ -580,8 +584,10 @@ Week 4: mock interviews, system design practice, resume polish for {targetCompan
         }
         if (skills.Count == 0 && !string.IsNullOrEmpty(resumeId))
         {
-            var resume = await _db.Resumes.AsNoTracking().FirstOrDefaultAsync(r => r.Id == resumeId);
-            if (resume != null) skills = JsonUtil.StringList(resume.Skills);
+            var resume = await _db.Resumes.AsNoTracking()
+                .FirstOrDefaultAsync(r => r.Id == resumeId && r.UserId == userId);
+            if (resume == null) throw new ForbiddenException("Resume not found or access denied");
+            skills = JsonUtil.StringList(resume.Skills);
         }
 
         var roleNote = string.IsNullOrWhiteSpace(role) ? "a software engineering role" : role!.Trim();
@@ -635,6 +641,7 @@ Limits: 3-6 values, 3-6 loop stages, 3-5 focusAreas, 6-10 questions, 3-5 tips.";
     {
         var resume = await _db.Resumes.AsNoTracking().FirstOrDefaultAsync(r => r.Id == resumeId);
         if (resume == null) throw new NotFoundException("Resume not found");
+        if (string.IsNullOrEmpty(userId) || resume.UserId != userId) throw new ForbiddenException();
 
         var toneInstructions = new Dictionary<string, string>
         {
@@ -700,7 +707,7 @@ Return ONLY the cover letter text. No subject line, no JSON, no markdown fences.
     {
         var resume = await _db.Resumes.AsNoTracking().FirstOrDefaultAsync(r => r.Id == resumeId);
         if (resume == null) throw new NotFoundException("Resume not found");
-        if (resume.UserId != null && resume.UserId != userId) throw new ForbiddenException();
+        if (resume.UserId != userId) throw new ForbiddenException();
 
         var skills = CleanSkills(JsonUtil.StringList(resume.Skills));
         if (skills.Count == 0) throw new BadRequestException("Resume has no parsed skills to compare");

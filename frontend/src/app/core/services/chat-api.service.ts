@@ -91,6 +91,16 @@ export interface ResumeData {
   seniorityLevel?: string;
 }
 
+export interface SavedResumeSummary {
+  id: string;
+  fileName?: string;
+  name?: string;
+  seniorityLevel?: string;
+  skills: string[];
+  skillCount: number;
+  createdAt: string;
+}
+
 export interface ResumeUploadResponse {
   statusCode?: number;
   message?: string;
@@ -105,10 +115,60 @@ export interface InterviewQuestion {
   id?: number;
   category?: string;
   question: string;
+  questionText?: string;
+  questionType?: 'single' | 'multi' | 'text' | string;
   difficulty?: 'easy' | 'medium' | 'hard' | string;
   type?: 'conceptual' | 'coding' | 'scenario' | 'system-design' | string;
+  targetSkill?: string;
+  sourceClaim?: string;
+  evaluationCriteria?: string[] | string;
+  options?: string[];
+  correctOptionIndex?: number;
+  correctOptionIndices?: number[];
+  selectedOptionIndex?: number | null;
+  voiceAudioPath?: string | null;
   followUp?: string;
   expectedKeyPoints?: string[];
+}
+
+export interface AssessmentAnswerInput {
+  questionIndex: number;
+  selectedOptionIndices?: number[];
+  textAnswer?: string;
+}
+
+export interface AssessmentGradedAnswer {
+  questionIndex: number;
+  questionType: 'single' | 'multi' | 'text' | string;
+  question: string;
+  targetSkill?: string;
+  difficulty?: string;
+  sourceClaim?: string;
+  evaluationCriteria?: string[];
+  options?: string[];
+  selectedOptionIndices?: number[];
+  correctOptionIndices?: number[];
+  answer?: string;
+  textAnswer?: string;
+  isCorrect: boolean;
+  score: number;
+  feedback: string;
+  improvements?: string[];
+  improvedAnswer?: string;
+  tabSwitches?: number;
+}
+
+export interface AssessmentAttempt {
+  id: string;
+  resumeId?: string | null;
+  avgScore: number;
+  percentage: number;
+  correctCount: number;
+  totalQuestions: number;
+  durationSeconds: number;
+  tabSwitches: number;
+  completedAt: string;
+  answers: AssessmentGradedAnswer[];
 }
 
 export interface QuestionResponse {
@@ -251,11 +311,13 @@ export interface OutreachDraft {
 
 // SSE event shapes emitted by streamCareerPipelineWithFile
 export interface PipelineStreamEvent {
-  type: 'resume' | 'jobMatch' | 'questions' | 'prepRoadmap' | 'gap' | 'done' | 'error';
+  type?: 'resume' | 'jobMatch' | 'questions' | 'prepRoadmap' | 'gap' | 'done' | 'error';
   status?: 'started' | 'completed' | 'failed';
   data?: any;
   message?: string;
   step?: string;
+  success?: boolean;
+  _event?: string;
 }
 
 // ── Phase 6: Prep Roadmap ─────────────────────────────────────────────────────
@@ -389,12 +451,22 @@ export class ChatApiService {
 
   // ── Resume ──────────────────────────────────────────────────────────────────
 
+  listSavedResumes(): Observable<SavedResumeSummary[]> {
+    return this.http.get<any>(`${this.api.resume}/mine`, { withCredentials: true })
+      .pipe(map(r => r?.data ?? r ?? []));
+  }
+
   uploadResume(file: File): Observable<ResumeUploadResponse> {
     const fd = new FormData();
     fd.append('file', file, file.name);
     return this.http.post<ResumeUploadResponse>(`${this.api.resume}/upload`, fd, {
       withCredentials: true,
     });
+  }
+
+  getParsedResume(resumeId: string): Observable<any> {
+    return this.http.get<any>(`${this.api.resume}/${encodeURIComponent(resumeId)}`, { withCredentials: true })
+      .pipe(map(response => response?.data ?? response));
   }
 
   // ── Interview ───────────────────────────────────────────────────────────────
@@ -463,9 +535,14 @@ export class ChatApiService {
 
   // Phase 15.3 — submit user feedback (open to guests; links to user if signed in)
   submitFeedback(dto: {
-    rating: number; features: string[]; suggestions: string; recommend: string; page?: string;
+    parsingAccuracyRating: number;
+    questionRelevanceRating: number;
+    overallSatisfaction: number;
+    frictionComments: string;
+    targetMissingFeatures: string;
+    page?: string;
   }): Observable<any> {
-    return this.http.post<any>(`${this.api.base}/feedback`, dto, { withCredentials: true });
+    return this.http.post<any>(`${this.api.base}/feedback/submit`, dto, { withCredentials: true });
   }
 
   updateTrackerJob(id: string, dto: Partial<JobTrackerEntry>): Observable<JobTrackerEntry> {
@@ -529,6 +606,13 @@ export class ChatApiService {
 
   evaluateAnswer(payload: any) {
     return this.http.post(`${this.api.interview}/evaluate-answer`, payload, { withCredentials: true });
+  }
+
+  saveQuestionOption(questionSetId: string, questionIndex: number, selectedOptionIndex: number) {
+    return this.http.post(`${this.api.interview}/question-sets/${encodeURIComponent(questionSetId)}/answer`, {
+      questionIndex,
+      selectedOptionIndex,
+    }, { withCredentials: true });
   }
 
   // ── Chat Sessions (using new ChatService) ───────────────────────────────────
@@ -661,6 +745,30 @@ export class ChatApiService {
     ).pipe(map(r => r?.data ?? r));
   }
 
+  // ── Proctored Batch Assessment Submission & History ─────────────────────────
+  submitAssessment(dto: {
+    resumeId?: string | null;
+    questionSetId?: string | null;
+    questions: InterviewQuestion[];
+    answers: AssessmentAnswerInput[];
+    durationSeconds: number;
+    tabSwitches: number;
+  }): Observable<AssessmentAttempt> {
+    return this.http.post<any>(
+      `${this.api.interview}/assessment/submit`,
+      dto,
+      { withCredentials: true },
+    ).pipe(map(r => r?.data ?? r));
+  }
+
+  getAssessments(resumeId?: string | null): Observable<AssessmentAttempt[]> {
+    const q = resumeId ? `?resumeId=${encodeURIComponent(resumeId)}` : '';
+    return this.http.get<any>(
+      `${this.api.interview}/assessments${q}`,
+      { withCredentials: true },
+    ).pipe(map(r => r?.data ?? r ?? []));
+  }
+
   // ── Phase 6: Resume Builder ─────────────────────────────────────────────────
 
   createDocument(dto: { title?: string; template?: string; resumeId?: string }): Observable<ResumeDocument> {
@@ -722,12 +830,17 @@ export class ChatApiService {
       .pipe(map(r => r?.data ?? r));
   }
 
-  exportDocumentAs(docId: string, format: 'pdf' | 'docx' | 'naukri'): Observable<Blob> {
+  exportDocumentAs(docId: string, format: 'pdf' | 'docx' ): Observable<Blob> {
     return this.http.post(
       `${this.api.resume}/documents/${docId}/export/${format}`,
       {},
       { withCredentials: true, responseType: 'blob' },
     );
+  }
+
+  tailorResume(resumeId: string, jobDescription: string): Observable<any> {
+    return this.http.post<any>(`${this.api.resume}/tailor`, { resumeId, jobDescription }, { withCredentials: true })
+      .pipe(map(response => response?.data ?? response));
   }
 
   // ── Phase 8: Gap Analysis (Core Loop) ──────────────────────────────────────
