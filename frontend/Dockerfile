@@ -5,7 +5,8 @@ ENV API_URL=$API_URL
 COPY package*.json ./
 RUN npm ci
 COPY . .
-RUN npm run build -- --configuration production
+RUN npm run build -- --configuration production && \
+    (test -f /app/dist/portfolio-site/browser/index.html || cp /app/dist/portfolio-site/browser/index.csr.html /app/dist/portfolio-site/browser/index.html)
 
 FROM nginx:alpine
 COPY --from=builder /app/dist/portfolio-site/browser /usr/share/nginx/html

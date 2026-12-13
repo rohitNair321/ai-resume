@@ -66,7 +66,8 @@ services:
     buildCommand: >
       cd frontend && npm ci &&
       sed -i "s#'/api'#'$API_BASE_URL'#" src/environments/environments.prod.ts &&
-      npm run build
+      npm run build &&
+      (test -f dist/portfolio-site/browser/index.html || cp dist/portfolio-site/browser/index.csr.html dist/portfolio-site/browser/index.html)
     staticPublishPath: ./frontend/dist/portfolio-site/browser
     envVars:
       - key: API_BASE_URL
