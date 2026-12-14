@@ -1,0 +1,352 @@
+@use '../auth-redesign';
+
+.auth-shell {
+  min-height: 100vh;
+  display: flex;
+
+  @media (max-width: 768px) {
+    flex-direction: column;
+  }
+}
+
+// ── Left branding panel ──────────────────────────────────────────────────────
+
+.auth-panel--brand {
+  flex: 1;
+  background: linear-gradient(145deg,
+    color-mix(in srgb, var(--brand-6, #16a34a) 92%, black 8%),
+    color-mix(in srgb, var(--brand-6, #16a34a) 70%, #065f46)
+  );
+  color: #fff;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding: 3rem 3.5rem;
+  gap: 2.5rem;
+
+  @media (max-width: 768px) {
+    padding: 2rem 1.5rem;
+    gap: 1.5rem;
+  }
+}
+
+.brand-logo {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+
+  &__icon {
+    font-size: 2rem;
+    opacity: 0.95;
+  }
+
+  &__name {
+    font-size: 1.5rem;
+    font-weight: 800;
+    letter-spacing: -0.5px;
+  }
+}
+
+.brand-headline {
+  h2 {
+    font-size: 2rem;
+    font-weight: 700;
+    line-height: 1.2;
+    margin: 0 0 0.75rem;
+
+    @media (max-width: 768px) {
+      font-size: 1.5rem;
+    }
+  }
+
+  p {
+    font-size: 1rem;
+    opacity: 0.85;
+    line-height: 1.6;
+    margin: 0;
+    max-width: 340px;
+  }
+}
+
+.brand-features {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+
+  li {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    font-size: 0.95rem;
+    opacity: 0.9;
+
+    .material-icons {
+      font-size: 1.1rem;
+      opacity: 0.8;
+    }
+  }
+
+  @media (max-width: 768px) {
+    display: none;
+  }
+}
+
+// ── Right form panel ─────────────────────────────────────────────────────────
+
+.auth-panel--form {
+  flex: 0 0 480px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--surface, #fff);
+  padding: 2rem 1.5rem;
+
+  @media (max-width: 768px) {
+    flex: 1;
+    padding: 2rem 1.25rem;
+  }
+}
+
+.auth-card {
+  width: 100%;
+  max-width: 400px;
+
+  &__header {
+    margin-bottom: 1.75rem;
+  }
+
+  &__title {
+    font-size: 1.65rem;
+    font-weight: 700;
+    color: var(--text-primary);
+    margin: 0 0 0.35rem;
+    letter-spacing: -0.4px;
+  }
+
+  &__sub {
+    font-size: 0.9rem;
+    color: var(--text-secondary);
+    margin: 0;
+  }
+}
+
+// ── Error banner ─────────────────────────────────────────────────────────────
+
+.auth-error {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.75rem 1rem;
+  background: color-mix(in srgb, var(--danger, #ef4444) 10%, transparent);
+  border: 1px solid color-mix(in srgb, var(--danger, #ef4444) 25%, transparent);
+  border-radius: 10px;
+  color: var(--danger, #ef4444);
+  font-size: 0.85rem;
+  margin-bottom: 1.25rem;
+
+  .material-icons { font-size: 18px; flex-shrink: 0; }
+}
+
+// ── Google button ─────────────────────────────────────────────────────────────
+
+.btn-google {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.75rem;
+  padding: 0.75rem 1rem;
+  background: var(--surface, #fff);
+  border: 1.5px solid var(--border, rgba(0,0,0,0.12));
+  border-radius: 12px;
+  font-size: 0.92rem;
+  font-weight: 600;
+  color: var(--text-primary);
+  cursor: pointer;
+  transition: border-color 0.18s ease, box-shadow 0.18s ease;
+  font-family: var(--font-ui, inherit);
+
+  &__icon { width: 20px; height: 20px; flex-shrink: 0; }
+
+  &:hover:not(:disabled) {
+    border-color: #4285F4;
+    box-shadow: 0 2px 12px rgba(66, 133, 244, 0.14);
+  }
+
+  &:disabled { opacity: 0.6; cursor: not-allowed; }
+}
+
+// ── Divider ───────────────────────────────────────────────────────────────────
+
+.auth-divider {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  margin: 1.25rem 0;
+  color: var(--text-muted, #999);
+  font-size: 0.78rem;
+
+  &::before, &::after {
+    content: '';
+    flex: 1;
+    height: 1px;
+    background: var(--border, rgba(0,0,0,0.1));
+  }
+}
+
+// ── Form fields ───────────────────────────────────────────────────────────────
+
+.auth-form {
+  display: flex;
+  flex-direction: column;
+  gap: 1.1rem;
+}
+
+.form-field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+
+  label {
+    font-size: 0.84rem;
+    font-weight: 600;
+    color: var(--text-primary);
+  }
+}
+
+.label-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.forgot-link {
+  font-size: 0.8rem;
+  color: var(--brand-6, #16a34a);
+  text-decoration: none;
+  font-weight: 500;
+
+  &:hover { text-decoration: underline; }
+}
+
+.input-wrapper {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.input-icon {
+  position: absolute;
+  left: 12px;
+  font-size: 1.1rem;
+  color: var(--text-muted, #999);
+  pointer-events: none;
+}
+
+.input-wrapper input {
+  width: 100%;
+  padding: 0.7rem 2.75rem 0.7rem 2.5rem;
+  background: var(--surface-alt, rgba(0,0,0,0.03));
+  border: 1.5px solid var(--border, rgba(0,0,0,0.1));
+  border-radius: 10px;
+  font-size: 0.9rem;
+  color: var(--text-primary);
+  font-family: var(--font-ui, inherit);
+  transition: border-color 0.18s ease, box-shadow 0.18s ease;
+
+  &::placeholder { color: var(--text-muted, #bbb); }
+
+  &:focus {
+    outline: none;
+    border-color: var(--brand-6, #16a34a);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--brand-6, #16a34a) 15%, transparent);
+    background: var(--surface, #fff);
+  }
+}
+
+.form-field.invalid .input-wrapper input {
+  border-color: var(--danger, #ef4444);
+}
+
+.input-toggle {
+  position: absolute;
+  right: 10px;
+  background: transparent;
+  border: none;
+  cursor: pointer;
+  color: var(--text-muted, #999);
+  display: flex;
+  align-items: center;
+  padding: 2px;
+  border-radius: 4px;
+
+  .material-icons { font-size: 1.1rem; }
+  &:hover { color: var(--text-primary); }
+}
+
+.field-error {
+  font-size: 0.78rem;
+  color: var(--danger, #ef4444);
+  font-weight: 500;
+}
+
+// ── Submit button ─────────────────────────────────────────────────────────────
+
+.btn-submit {
+  width: 100%;
+  padding: 0.78rem;
+  margin-top: 0.25rem;
+  background: var(--brand-6, #16a34a);
+  color: #fff;
+  border: none;
+  border-radius: 12px;
+  font-size: 0.95rem;
+  font-weight: 700;
+  cursor: pointer;
+  font-family: var(--font-ui, inherit);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: background 0.18s ease, transform 0.12s ease;
+
+  &:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--brand-6, #16a34a) 85%, black 15%);
+    transform: translateY(-1px);
+  }
+
+  &:active:not(:disabled) { transform: scale(0.98); }
+
+  &:disabled { opacity: 0.6; cursor: not-allowed; }
+}
+
+.btn-spinner {
+  width: 18px;
+  height: 18px;
+  border: 2px solid rgba(255, 255, 255, 0.4);
+  border-top-color: #fff;
+  border-radius: 50%;
+  animation: spin 0.7s linear infinite;
+}
+
+@keyframes spin { to { transform: rotate(360deg); } }
+
+// ── Footer ────────────────────────────────────────────────────────────────────
+
+.auth-footer {
+  text-align: center;
+  margin-top: 1.5rem;
+  font-size: 0.88rem;
+  color: var(--text-secondary);
+}
+
+.auth-link {
+  color: var(--brand-6, #16a34a);
+  font-weight: 600;
+  text-decoration: none;
+
+  &:hover { text-decoration: underline; }
+}
+

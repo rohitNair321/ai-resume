@@ -1,0 +1,79 @@
+# Render Blueprint — PrepAI
+# In Render: New → Blueprint → connect this repo. Render reads this file and
+# creates the two services below. Secrets (sync: false) are entered once in the
+# Render dashboard — they are never committed.
+#
+# NOTE: This blueprint targets a CROSS-ORIGIN setup (frontend and API on separate
+# Render URLs). The backend already emits SameSite=None; Secure cookies in
+# production for this. Change `plan: free` to `starter` when ready for always-on prod.
+
+services:
+  # ── Backend API (.NET 8, Docker) ────────────────────────────────────────────
+  - type: web
+    name: prepai-api
+    runtime: docker
+    dockerfilePath: ./backend/Dockerfile
+    dockerContext: ./backend
+    region: singapore            # closest Render region to ap-south-1 Supabase
+    plan: free                   # $0 for beta testing (change to `starter` for always-on prod)
+    healthCheckPath: /health
+    envVars:
+      - key: ASPNETCORE_ENVIRONMENT
+        value: Production
+      - key: ConnectionStrings__Default
+        sync: false              # Supabase Session pooler string
+      # Free testing default: NVIDIA NIM (https://build.nvidia.com — ~40 RPM free dev tier, no card needed)
+      # To switch later when investing in paid tier: change Ai__Provider to `groq` or `gemini`
+      # and replace the secret with `Ai__Groq__ApiKey` or `Ai__Gemini__ApiKey`.
+      - key: Ai__Provider
+        value: nvidia
+      - key: Ai__Nvidia__ApiKey
+        sync: false
+      - key: Rag__Enabled
+        value: "false"           # Enable only when Qdrant Cloud URL & API key are configured
+      - key: Storage__Provider
+        value: supabase
+      - key: Storage__Supabase__ProjectUrl
+        value: https://dblmvfhxyruivhzzpdrq.supabase.co
+      - key: Storage__Supabase__ServiceRoleKey
+        sync: false
+      - key: Email__Provider
+        value: resend
+      - key: Email__Resend__ApiKey
+        sync: false
+      - key: Email__From
+        sync: false              # e.g. "PrepAI <no-reply@yourdomain.com>"
+      - key: Google__ClientId
+        sync: false
+      - key: Google__ClientSecret
+        sync: false
+      # Live Render service URLs (kept in sync with assigned .onrender.com domains)
+      - key: App__FrontendUrl
+        value: https://prepai-frontend-ov57.onrender.com
+      - key: App__CorsOrigins
+        value: https://prepai-frontend-ov57.onrender.com
+      - key: App__BackendUrl
+        value: https://prepai-api-1za3.onrender.com
+      # Google OAuth callback registered in Google Cloud Console:
+      #   https://prepai-api-1za3.onrender.com/auth/google/callback
+
+  # ── Frontend (Angular, static site) ─────────────────────────────────────────
+  # Builds the browser bundle only (SSR output ignored) and injects the API URL
+  # into environments.prod.ts at build time from the API_BASE_URL env var.
+  - type: web
+    name: prepai-frontend
+    runtime: static
+    buildCommand: >
+      cd frontend && npm ci &&
+      sed -i "s#'/api'#'$API_BASE_URL'#" src/environments/environments.prod.ts &&
+      npm run build &&
+      (test -f dist/portfolio-site/browser/index.html || cp dist/portfolio-site/browser/index.csr.html dist/portfolio-site/browser/index.html)
+    staticPublishPath: ./frontend/dist/portfolio-site/browser
+    envVars:
+      - key: API_BASE_URL
+        value: https://prepai-api-1za3.onrender.com
+    routes:
+      # SPA fallback: every non-file path serves index.html
+      - type: rewrite
+        source: /*
+        destination: /index.html

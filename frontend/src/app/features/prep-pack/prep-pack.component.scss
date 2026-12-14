@@ -1,0 +1,107 @@
+.pp-page { max-width: 820px; margin: 0 auto; padding: 2rem 1rem 4rem; }
+
+.pp-header { margin-bottom: 1.75rem; }
+.pp-title { font-size: 1.6rem; font-weight: 800; color: var(--text-primary, #111); margin-bottom: 0.3rem; }
+.pp-sub   { font-size: 0.9rem; color: var(--text-secondary, #666); max-width: 560px; }
+
+/* ── Form ──────────────────────────────────────────────────────────── */
+.pp-form { display: flex; flex-direction: column; gap: 1rem; }
+.pp-fields { display: grid; grid-template-columns: 1.3fr 1fr; gap: 0.85rem; }
+@media (max-width: 560px) { .pp-fields { grid-template-columns: 1fr; } }
+.pp-field { display: flex; flex-direction: column; gap: 0.35rem;
+  label { font-size: 0.82rem; font-weight: 700; color: var(--text-primary, #111);
+    span { font-weight: 400; color: var(--text-muted, #999); } }
+  input {
+    padding: 0.7rem 0.85rem; border-radius: var(--radius-13, 10px);
+    border: 1px solid var(--border, #e0e0e0); background: var(--surface, #fff);
+    color: var(--text-primary, #111); font-size: 0.92rem;
+    &:focus { outline: none; border-color: var(--brand-6, #6c63ff); }
+  }
+}
+.pp-suggestions { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+.pp-chip {
+  padding: 0.35rem 0.75rem; border-radius: 999px; cursor: pointer; font-size: 0.82rem; font-weight: 600;
+  border: 1px solid var(--border, #e0e0e0); background: var(--surface, #fff); color: var(--text-secondary, #555);
+  transition: all 0.15s;
+  &--active, &:hover { border-color: var(--brand-6, #6c63ff); color: var(--brand-6, #6c63ff); }
+}
+.pp-generate {
+  align-self: flex-start; display: inline-flex; align-items: center; gap: 0.5rem;
+  padding: 0.7rem 1.4rem; border-radius: var(--radius-13, 10px);
+  background: var(--brand-6, #6c63ff); color: #fff; border: none;
+  font-size: 0.92rem; font-weight: 600; cursor: pointer; transition: opacity 0.15s, transform 0.1s;
+  .material-icons { font-size: 19px; }
+  &:hover:not(:disabled) { opacity: 0.9; transform: translateY(-1px); }
+  &:disabled { opacity: 0.45; cursor: not-allowed; }
+}
+.pp-spinner { width: 17px; height: 17px; border: 2px solid rgba(255,255,255,0.4); border-top-color: #fff;
+  border-radius: 50%; animation: pp-spin 0.8s linear infinite; }
+@keyframes pp-spin { to { transform: rotate(360deg); } }
+.pp-error {
+  display: flex; align-items: center; gap: 0.5rem; padding: 0.8rem 1rem;
+  background: rgba(231,76,60,0.07); border: 1px solid rgba(231,76,60,0.2); border-radius: 8px;
+  color: #e74c3c; font-size: 0.87rem; .material-icons { font-size: 18px; }
+}
+
+/* ── Result ────────────────────────────────────────────────────────── */
+.pp-result { display: flex; flex-direction: column; gap: 1.5rem; }
+.pp-result-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 1rem; }
+.pp-company { font-size: 1.5rem; font-weight: 800; color: var(--text-primary, #111); }
+.pp-role { font-size: 0.9rem; color: var(--text-secondary, #666); margin-top: 0.15rem; }
+.pp-new {
+  display: inline-flex; align-items: center; gap: 0.35rem; flex-shrink: 0;
+  padding: 0.5rem 0.9rem; border-radius: var(--radius-13, 8px);
+  background: var(--surface, #fff); border: 1px solid var(--border, #e0e0e0);
+  color: var(--text-secondary, #555); font-size: 0.85rem; font-weight: 600; cursor: pointer;
+  .material-icons { font-size: 17px; }
+  &:hover { border-color: var(--brand-6, #6c63ff); color: var(--brand-6, #6c63ff); }
+}
+.pp-brief {
+  font-size: 0.95rem; line-height: 1.6; color: var(--text-primary, #111);
+  padding: 1rem 1.15rem; border-radius: var(--radius-13, 12px);
+  background: color-mix(in srgb, var(--brand-6, #6c63ff) 6%, transparent);
+  border: 1px solid color-mix(in srgb, var(--brand-6, #6c63ff) 18%, transparent);
+}
+
+.pp-block > h3 {
+  display: flex; align-items: center; gap: 0.45rem; font-size: 0.95rem; font-weight: 700;
+  color: var(--text-primary, #111); margin-bottom: 0.7rem;
+  .material-icons { font-size: 19px; color: var(--brand-6, #6c63ff); }
+}
+
+.pp-values { display: flex; flex-wrap: wrap; gap: 0.45rem; }
+.pp-value {
+  padding: 0.35rem 0.75rem; border-radius: 999px; font-size: 0.83rem; font-weight: 600;
+  background: var(--surface-alt, #f2f2f2); color: var(--text-secondary, #555);
+}
+
+.pp-loop { margin: 0; padding-left: 1.3rem; display: flex; flex-direction: column; gap: 0.4rem;
+  li { font-size: 0.9rem; line-height: 1.45; color: var(--text-primary, #111); } }
+
+.pp-focus-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 0.7rem; }
+.pp-focus {
+  padding: 0.85rem 0.95rem; border-radius: var(--radius-13, 10px);
+  border: 1px solid var(--border, #e0e0e0); background: var(--surface, #fff);
+  &__area { font-size: 0.88rem; font-weight: 700; color: var(--text-primary, #111); margin-bottom: 0.25rem; }
+  &__why  { font-size: 0.82rem; line-height: 1.45; color: var(--text-secondary, #666); }
+}
+
+.pp-questions { display: flex; flex-direction: column; gap: 0.55rem; }
+.pp-q {
+  display: flex; gap: 0.75rem; padding: 0.85rem 0.95rem; border-radius: var(--radius-13, 10px);
+  border: 1px solid var(--border, #e0e0e0); background: var(--surface, #fff);
+  &__icon { font-size: 20px; color: var(--brand-6, #6c63ff); flex-shrink: 0; margin-top: 2px; }
+  &__body { flex: 1; min-width: 0; }
+  &__text { font-size: 0.9rem; line-height: 1.45; color: var(--text-primary, #111); }
+  &__meta { display: flex; gap: 0.4rem; margin-top: 0.45rem; }
+  &__cat { font-size: 0.72rem; font-weight: 700; text-transform: capitalize;
+    padding: 0.1rem 0.5rem; border-radius: 999px; background: var(--surface-alt, #f0f0f0); color: var(--text-secondary, #666); }
+  &__diff { font-size: 0.72rem; font-weight: 700; text-transform: capitalize; padding: 0.1rem 0.5rem; border-radius: 999px;
+    &.diff--easy   { background: rgba(0,200,100,0.12); color: #00a854; }
+    &.diff--medium { background: rgba(240,165,0,0.14); color: #c98600; }
+    &.diff--hard   { background: rgba(231,76,60,0.12); color: #e74c3c; }
+  }
+}
+
+.pp-block--tips .pp-tips { margin: 0; padding-left: 1.2rem; display: flex; flex-direction: column; gap: 0.35rem;
+  li { font-size: 0.88rem; line-height: 1.5; color: var(--text-primary, #111); } }

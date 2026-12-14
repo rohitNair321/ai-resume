@@ -1,0 +1,457 @@
+<div class="settings-page">
+
+  <!-- Header -->
+  <div class="settings-header">
+    <button class="settings-back" (click)="goBack()">
+      <span class="material-icons">arrow_back</span>
+    </button>
+    <div>
+      <h1 class="settings-title">Your account</h1>
+      <p class="settings-subtitle">Profile, security, and plan in one place.</p>
+    </div>
+  </div>
+
+  <!-- Search -->
+  <input
+    class="search-bar"
+    type="text"
+    placeholder="Search settings…"
+    [ngModel]="searchQuery()"
+    (ngModelChange)="searchQuery.set($event)">
+
+  <!-- ── Plan & billing ───────────────────────────────────────────────── -->
+  @if (matchesSearch('billing plan subscription upgrade usage pricing pro premium')) {
+    <app-billing-card></app-billing-card>
+  }
+
+  @if (!user()) {
+    <section class="settings-migration-card">
+      <div>
+        <h2>Keep your progress</h2>
+        <p>Create a permanent profile and carry this guest session with you.</p>
+      </div>
+      <button class="btn-primary" type="button" (click)="convertGuestToAccount()">
+        Convert Guest to Permanent Profile
+      </button>
+    </section>
+  }
+
+  <!-- ── Account ─────────────────────────────────────────────────────── -->
+  @if (matchesSearch('account name username email password provider')) {
+  <div class="settings-card">
+    <div class="settings-card__header">
+      <span class="material-icons">person</span>
+      Account
+    </div>
+
+    <!-- Email (read-only) -->
+    <div class="settings-row">
+      <div class="settings-row__label">
+        Email
+        <span class="settings-row__hint">{{ provider() === 'google' ? 'Connected via Google' : 'Email account' }}</span>
+      </div>
+      <div class="settings-row__value">
+        <span class="settings-value-text">{{ email() || '—' }}</span>
+        @if (provider() === 'google') {
+          <span class="provider-badge provider-badge--google">Google</span>
+        } @else {
+          <span class="provider-badge">Email</span>
+        }
+      </div>
+    </div>
+
+    <!-- Display name -->
+    <div class="settings-row settings-row--input">
+      <label class="settings-row__label" for="displayName">Display Name</label>
+      <div class="settings-row__input-group">
+        <input
+          id="displayName"
+          class="settings-input"
+          [ngModel]="displayName()"
+          (ngModelChange)="displayName.set($event)"
+          placeholder="Your name">
+        <button class="btn-save" [disabled]="isSavingName()" (click)="saveDisplayName()">
+          @if (isSavingName()) { <span class="material-icons spinning">sync</span> }
+          @else if (nameSuccess()) { <span class="material-icons text-success">check</span> }
+          @else { Save changes }
+        </button>
+      </div>
+      @if (nameSuccess()) { <p class="settings-success-banner">Profile changes saved.</p> }
+    </div>
+
+    <!-- Username -->
+    <div class="settings-row settings-row--input">
+      <label class="settings-row__label" for="username">
+        Username
+        <span class="settings-row__hint">Unique handle, e.g. rohit_nair</span>
+      </label>
+      <div class="settings-row__input-group">
+        <div class="settings-input-prefix">
+          <span class="prefix">&#64;</span>
+          <input
+            id="username"
+            class="settings-input settings-input--prefixed"
+            [ngModel]="username()"
+            (ngModelChange)="username.set($event); userError.set('')"
+            placeholder="username">
+        </div>
+        <button class="btn-save" [disabled]="isSavingUser()" (click)="saveUsername()">
+          @if (isSavingUser()) { <span class="material-icons spinning">sync</span> }
+          @else if (userSuccess()) { <span class="material-icons text-success">check</span> }
+          @else { Save }
+        </button>
+      </div>
+      @if (userError()) {
+        <p class="settings-error">{{ userError() }}</p>
+      }
+      @if (userSuccess()) { <p class="settings-success-banner">Contact details saved.</p> }
+    </div>
+
+    <!-- Member since -->
+    @if (memberSince()) {
+    <div class="settings-row">
+      <span class="settings-row__label">Member since</span>
+      <span class="settings-value-text">{{ memberSince() }}</span>
+    </div>
+    }
+  </div>
+  }
+
+  <!-- ── Security (Change Password) ──────────────────────────────────── -->
+  @if (matchesSearch('security password change current new confirm') && provider() === 'email') {
+  <div class="settings-card">
+    <div class="settings-card__header">
+      <span class="material-icons">lock</span>
+      Security
+    </div>
+
+    <div class="settings-row settings-row--col">
+      <div class="settings-row__label">
+        Change password
+        <span class="settings-row__hint">New password must be strong (uppercase, lowercase, number, symbol)</span>
+      </div>
+
+      <!-- Current password -->
+      <div class="pw-field">
+        <label class="pw-field__label" for="currentPw">Current password</label>
+        <div class="pw-input-wrap">
+          <span class="material-icons pw-icon">lock_outline</span>
+          <input
+            id="currentPw"
+            [type]="showCurrent() ? 'text' : 'password'"
+            class="pw-input"
+            placeholder="Your current password"
+            [ngModel]="currentPassword()"
+            (ngModelChange)="currentPassword.set($event); pwChangeError.set('')"
+            autocomplete="current-password">
+          <button type="button" class="pw-toggle" (click)="toggleShowCurrent()" tabindex="-1">
+            <span class="material-icons">{{ showCurrent() ? 'visibility_off' : 'visibility' }}</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- New password + strength bar -->
+      <div class="pw-field">
+        <label class="pw-field__label" for="newPw">New password</label>
+        <div class="pw-input-wrap">
+          <span class="material-icons pw-icon">key</span>
+          <input
+            id="newPw"
+            [type]="showNew() ? 'text' : 'password'"
+            class="pw-input"
+            placeholder="Min. 8 characters"
+            [ngModel]="newPassword()"
+            (ngModelChange)="newPassword.set($event); pwChangeError.set('')"
+            autocomplete="new-password">
+          <button type="button" class="pw-toggle" (click)="toggleShowNew()" tabindex="-1">
+            <span class="material-icons">{{ showNew() ? 'visibility_off' : 'visibility' }}</span>
+          </button>
+        </div>
+
+        <!-- Real-time strength bar -->
+        @if (newPassword()) {
+        <div class="pw-strength">
+          <div class="pw-strength__track">
+            <div
+              class="pw-strength__fill pw-strength__fill--{{ newPwStrengthClass() }}"
+              [style.width.%]="[0, 33, 66, 100][newPwStrength()]">
+            </div>
+          </div>
+          <span class="pw-strength__label pw-strength__label--{{ newPwStrengthClass() }}">
+            {{ newPwStrengthLabel() }}
+          </span>
+        </div>
+        }
+      </div>
+
+      <!-- Confirm new password -->
+      <div class="pw-field">
+        <label class="pw-field__label" for="confirmNewPw">Confirm new password</label>
+        <div class="pw-input-wrap">
+          <span class="material-icons pw-icon">lock_outline</span>
+          <input
+            id="confirmNewPw"
+            [type]="showNewConfirm() ? 'text' : 'password'"
+            class="pw-input"
+            [class.pw-input--mismatch]="newPasswordConfirm() && newPassword() !== newPasswordConfirm()"
+            [class.pw-input--match]="newPasswordConfirm() && newPassword() === newPasswordConfirm()"
+            placeholder="Repeat your new password"
+            [ngModel]="newPasswordConfirm()"
+            (ngModelChange)="newPasswordConfirm.set($event); pwChangeError.set('')"
+            autocomplete="new-password">
+          <button type="button" class="pw-toggle" (click)="toggleShowNewConfirm()" tabindex="-1">
+            <span class="material-icons">{{ showNewConfirm() ? 'visibility_off' : 'visibility' }}</span>
+          </button>
+        </div>
+
+        @if (newPasswordConfirm() && newPassword() === newPasswordConfirm()) {
+          <p class="pw-match-ok">
+            <span class="material-icons">check_circle</span> Passwords match
+          </p>
+        }
+        @if (newPasswordConfirm() && newPassword() !== newPasswordConfirm()) {
+          <p class="pw-match-err">Passwords do not match</p>
+        }
+      </div>
+
+      <!-- Error / success messages -->
+      @if (pwChangeError()) {
+        <p class="settings-error">{{ pwChangeError() }}</p>
+      }
+      @if (pwChangeSuccess()) {
+        <div class="pw-success-banner">
+          <span class="material-icons">check_circle</span>
+          Password updated successfully!
+        </div>
+      }
+
+      <!-- Requirement hints -->
+      <div class="pw-requirements">
+        <div class="pw-req" [class.pw-req--met]="pwHas8Chars()">
+          <span class="material-icons">{{ pwHas8Chars() ? 'check_circle' : 'radio_button_unchecked' }}</span>
+          At least 8 characters
+        </div>
+        <div class="pw-req" [class.pw-req--met]="pwHasUpper()">
+          <span class="material-icons">{{ pwHasUpper() ? 'check_circle' : 'radio_button_unchecked' }}</span>
+          Uppercase letter
+        </div>
+        <div class="pw-req" [class.pw-req--met]="pwHasNumber()">
+          <span class="material-icons">{{ pwHasNumber() ? 'check_circle' : 'radio_button_unchecked' }}</span>
+          Number
+        </div>
+        <div class="pw-req" [class.pw-req--met]="pwHasSymbol()">
+          <span class="material-icons">{{ pwHasSymbol() ? 'check_circle' : 'radio_button_unchecked' }}</span>
+          Symbol (!&#64;#$…)
+        </div>
+      </div>
+
+      <!-- Submit — only enabled when strong + matching -->
+      <button
+        class="btn-primary btn-primary--full"
+        [disabled]="!canChangePassword()"
+        (click)="changePassword()">
+        @if (pwChanging()) {
+          <span class="material-icons spinning">sync</span> Updating…
+        } @else {
+          <span class="material-icons">lock_reset</span>
+          Update password
+        }
+      </button>
+    </div>
+  </div>
+  }
+
+  <!-- ── Appearance ───────────────────────────────────────────────────── -->
+  @if (matchesSearch('appearance theme dark light language navigation')) {
+  <div class="settings-card">
+    <div class="settings-card__header">
+      <span class="material-icons">palette</span>
+      Appearance
+    </div>
+
+    <!-- Theme -->
+    <div class="settings-row">
+      <span class="settings-row__label">Theme</span>
+      <div class="theme-toggle">
+        @for (opt of [
+          { value: 'light', icon: 'light_mode', label: 'Light' },
+          { value: 'system', icon: 'devices', label: 'System' },
+          { value: 'dark', icon: 'dark_mode', label: 'Dark' }
+        ]; track opt.value) {
+          <button
+            class="theme-toggle__btn"
+            [class.theme-toggle__btn--active]="theme() === opt.value"
+            (click)="theme.set(opt.value)">
+            <span class="material-icons">{{ opt.icon }}</span>
+            {{ opt.label }}
+          </button>
+        }
+      </div>
+    </div>
+
+    <!-- Navigation placement -->
+    <div class="settings-row">
+      <div class="settings-row__label">
+        Navigation placement
+        <span class="settings-row__hint">Where profile, theme toggle, and login are shown</span>
+      </div>
+      <div class="chip-group">
+        @for (opt of [{v:'sidebar',l:'Sidebar'},{v:'topbar',l:'Top bar'}]; track opt.v) {
+          <button class="chip" [class.chip--active]="navPlacement() === opt.v"
+            (click)="setNavPlacement(opt.v)">{{ opt.l }}</button>
+        }
+      </div>
+    </div>
+
+    <!-- Language -->
+    <div class="settings-row">
+      <label class="settings-row__label" for="lang">
+        Language
+        <span class="settings-row__hint">Used for cover letters and AI output</span>
+      </label>
+      <div class="settings-row__input-group">
+        <select
+          id="lang"
+          class="settings-select"
+          [ngModel]="language()"
+          (ngModelChange)="language.set($event)">
+          @for (l of LANGUAGES; track l.value) {
+            <option [value]="l.value">{{ l.label }}</option>
+          }
+        </select>
+        <button class="btn-save" [disabled]="isSavingLang()" (click)="saveLanguage()">
+          @if (isSavingLang()) { <span class="material-icons spinning">sync</span> }
+          @else { Save }
+        </button>
+      </div>
+    </div>
+  </div>
+  }
+
+  <!-- ── AI Preferences ──────────────────────────────────────────────── -->
+  @if (matchesSearch('ai preferences questions difficulty model ollama')) {
+  <div class="settings-card">
+    <div class="settings-card__header">
+      <span class="material-icons">smart_toy</span>
+      AI Preferences
+    </div>
+
+    <!-- Question count slider -->
+    <div class="settings-row settings-row--col">
+      <div class="settings-row__label">
+        Questions per analysis
+        <span class="settings-row__hint">{{ questionCount() }} questions</span>
+      </div>
+      <input
+        type="range"
+        class="settings-slider"
+        min="10" max="24" step="1"
+        [ngModel]="questionCount()"
+        (ngModelChange)="questionCount.set(+$event)">
+      <div class="slider-labels">
+        <span>10</span><span>24</span>
+      </div>
+    </div>
+
+    <!-- Difficulty chips -->
+    <div class="settings-row">
+      <span class="settings-row__label">Default difficulty</span>
+      <div class="chip-group">
+        @for (d of ['easy','mixed','hard']; track d) {
+          <button
+            class="chip"
+            [class.chip--active]="difficulty() === d"
+            (click)="difficulty.set(d)">
+            {{ d | titlecase }}
+          </button>
+        }
+      </div>
+    </div>
+
+    <!-- AI Model -->
+    <div class="settings-row settings-row--col">
+      <span class="settings-row__label">AI model</span>
+      <div class="radio-group">
+        @for (m of AI_MODELS; track m.value) {
+          <label class="radio-option">
+            <input type="radio" [value]="m.value" [ngModel]="aiModel()" (ngModelChange)="aiModel.set($event)">
+            <span>{{ m.label }}</span>
+          </label>
+        }
+      </div>
+    </div>
+
+    <div class="settings-info-box">
+      <span class="material-icons">lock</span>
+      All AI runs locally on your machine via Ollama. Your resume never leaves your device.
+    </div>
+
+    <div class="settings-row__actions">
+      <button class="btn-primary" [disabled]="isSavingAi()" (click)="saveAiPrefs()">
+        @if (aiSaved()) { <span class="material-icons">check</span> Saved }
+        @else { Save preferences }
+      </button>
+    </div>
+  </div>
+  }
+
+  <!-- ── Privacy & Data ──────────────────────────────────────────────── -->
+  @if (matchesSearch('privacy data delete account danger')) {
+  <div class="settings-card">
+    <div class="settings-card__header">
+      <span class="material-icons">security</span>
+      Privacy &amp; Data
+    </div>
+
+    <div class="settings-row">
+      <div class="settings-row__label">
+        Download my data
+        <span class="settings-row__hint">Export all your analyses and sessions as JSON</span>
+      </div>
+      <button class="btn-outline" [disabled]="isExporting()" (click)="downloadData()">
+        {{ isExporting() ? 'Preparing…' : 'Download' }}
+      </button>
+    </div>
+
+    <div class="settings-row">
+      <div class="settings-row__label">
+        Delete all analyses
+        <span class="settings-row__hint">Clears all pipeline sessions and interview history</span>
+      </div>
+      <button class="btn-outline btn-outline--danger" disabled title="Coming soon">Coming soon</button>
+    </div>
+
+    <!-- Danger zone -->
+    <div class="danger-zone">
+      <div class="danger-zone__header">
+        <span class="material-icons">warning</span>
+        Danger Zone
+      </div>
+
+      @if (!showDeleteConfirm()) {
+        <p class="danger-zone__desc">Permanently delete your account and all associated data. This cannot be undone.</p>
+        <button class="btn-danger" (click)="showDeleteConfirm.set(true)">Delete account</button>
+      } @else {
+        <p class="danger-zone__desc">Type <strong>DELETE</strong> to confirm account deletion.</p>
+        <div class="danger-confirm-row">
+          <input
+            class="settings-input"
+            placeholder="Type DELETE"
+            [ngModel]="deleteConfirmText()"
+            (ngModelChange)="deleteConfirmText.set($event)">
+          <button
+            class="btn-danger"
+            [disabled]="deleteConfirmText() !== 'DELETE'"
+            (click)="deleteAccount()">
+            Confirm delete
+          </button>
+          <button class="btn-outline" (click)="showDeleteConfirm.set(false); deleteConfirmText.set('')">
+            Cancel
+          </button>
+        </div>
+      }
+    </div>
+  </div>
+  }
+
+</div>

@@ -1,0 +1,90 @@
+name: Bug Report (QA)
+description: Report a UI, API, or AI issue found while testing PrepAI Studio
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for testing **PrepAI Studio**! Fill out the quick details below so we can reproduce and fix this fast.
+
+  - type: dropdown
+    id: sprint
+    attributes:
+      label: Sprint / Release
+      options:
+        - Sprint 1 (Live Beta)
+        - Sprint 2
+        - Sprint 3
+    validations:
+      required: true
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: Page / Feature Area
+      options:
+        - Core Analysis (/home — PDF Upload & 5-Stage Loader)
+        - Analysis Report (/analysis/:id — Fit, ATS, Tailor, Cover Letter)
+        - Focused Assessment Modal (Timed Quiz & Scorecard)
+        - Mock Interview & Coding Arena (/interview)
+        - Resume Builder & PDF/DOCX Export (/resume/builder)
+        - Insights & Weak Questions (/insights)
+        - Auth / Login / Google Sign-In (/auth)
+        - Sidebar / Settings / Theme / Mobile Layout
+        - Other
+    validations:
+      required: true
+
+  - type: dropdown
+    id: account
+    attributes:
+      label: Account State & Device
+      options:
+        - Guest (Not logged in) — Desktop
+        - Signed-in User (Email / Google) — Desktop
+        - Guest (Not logged in) — Mobile
+        - Signed-in User (Email / Google) — Mobile
+        - Admin
+    validations:
+      required: true
+
+  - type: dropdown
+    id: severity
+    attributes:
+      label: Severity
+      options:
+        - Blocker (Cannot continue / crashes)
+        - High (Feature broken or wrong result)
+        - Medium (Works with workaround)
+        - Low (UI / alignment / text polish)
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to Reproduce
+      placeholder: |
+        1. Opened /interview
+        2. Selected Role / Topic -> Coding Arena
+        3. Clicked Run Code
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected_actual
+    attributes:
+      label: Expected vs. Actual Result
+      placeholder: |
+        **Expected:** Code runs and shows PASS/FAIL badges.
+        **Actual:** Spinner stays stuck / error message shown.
+    validations:
+      required: true
+
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Screenshots / Console Errors (Optional)
+      description: Paste screenshots directly here (Ctrl+V) or copy any red error from Browser DevTools Console / Network tab.
+      placeholder: Paste screenshot or error text here...

@@ -1,0 +1,133 @@
+<div class="pp-page" @fadeUp>
+
+  <div class="pp-header">
+    <h1 class="pp-title">Company Prep Pack</h1>
+    <p class="pp-sub">Get a company-specific interview brief — how they interview, what they value, and a tailored question set.</p>
+  </div>
+
+  @if (!isAuthenticated()) {
+  <app-auth-required
+    featureName="Company Prep Packs"
+    featureIcon="workspace_premium"
+    description="Sign in to generate a tailored interview prep pack for any company.">
+  </app-auth-required>
+  }
+
+  @if (isAuthenticated()) {
+
+  <!-- ── Form ─────────────────────────────────────────────────────────── -->
+  @if (!pack()) {
+  <div class="pp-form">
+    <div class="pp-fields">
+      <div class="pp-field pp-field--company">
+        <label>Target company</label>
+        <input type="text" [ngModel]="company()" (ngModelChange)="company.set($event)"
+          placeholder="e.g. Stripe" (keyup.enter)="generate()" />
+      </div>
+      <div class="pp-field">
+        <label>Role <span>(optional)</span></label>
+        <input type="text" [ngModel]="role()" (ngModelChange)="role.set($event)"
+          placeholder="e.g. Backend Engineer" (keyup.enter)="generate()" />
+      </div>
+    </div>
+
+    <div class="pp-suggestions">
+      @for (s of suggestions; track s) {
+      <button class="pp-chip" [class.pp-chip--active]="company() === s" (click)="pick(s)">{{ s }}</button>
+      }
+    </div>
+
+    @if (error()) {
+    <div class="pp-error"><span class="material-icons">error_outline</span>{{ error() }}</div>
+    }
+
+    <button class="pp-generate" [disabled]="!canGenerate()" (click)="generate()">
+      @if (isLoading()) {
+        <div class="pp-spinner"></div> Building your prep pack…
+      } @else {
+        <span class="material-icons">auto_awesome</span> Generate Prep Pack
+      }
+    </button>
+  </div>
+  }
+
+  <!-- ── Result ───────────────────────────────────────────────────────── -->
+  @if (pack(); as p) {
+  <div class="pp-result" @fadeUp>
+
+    <div class="pp-result-head">
+      <div>
+        <h2 class="pp-company">{{ p.company }}</h2>
+        <p class="pp-role">{{ p.role }}</p>
+      </div>
+      <button class="pp-new" (click)="reset()"><span class="material-icons">refresh</span> New pack</button>
+    </div>
+
+    <p class="pp-brief">{{ p.brief }}</p>
+
+    @if (p.values.length) {
+    <div class="pp-block">
+      <h3><span class="material-icons">favorite</span> What they screen for</h3>
+      <div class="pp-values">
+        @for (v of p.values; track $index) { <span class="pp-value">{{ v }}</span> }
+      </div>
+    </div>
+    }
+
+    @if (p.interviewLoop.length) {
+    <div class="pp-block">
+      <h3><span class="material-icons">timeline</span> Interview loop</h3>
+      <ol class="pp-loop">
+        @for (step of p.interviewLoop; track $index) { <li>{{ step }}</li> }
+      </ol>
+    </div>
+    }
+
+    @if (p.focusAreas.length) {
+    <div class="pp-block">
+      <h3><span class="material-icons">center_focus_strong</span> Focus areas</h3>
+      <div class="pp-focus-grid">
+        @for (f of p.focusAreas; track $index) {
+        <div class="pp-focus">
+          <p class="pp-focus__area">{{ f.area }}</p>
+          <p class="pp-focus__why">{{ f.why }}</p>
+        </div>
+        }
+      </div>
+    </div>
+    }
+
+    @if (p.questions.length) {
+    <div class="pp-block">
+      <h3><span class="material-icons">quiz</span> Likely questions</h3>
+      <div class="pp-questions">
+        @for (q of p.questions; track $index) {
+        <div class="pp-q">
+          <span class="material-icons pp-q__icon">{{ categoryIcon(q.category) }}</span>
+          <div class="pp-q__body">
+            <p class="pp-q__text">{{ q.question }}</p>
+            <div class="pp-q__meta">
+              <span class="pp-q__cat">{{ q.category }}</span>
+              <span class="pp-q__diff" [class]="difficultyClass(q.difficulty)">{{ q.difficulty }}</span>
+            </div>
+          </div>
+        </div>
+        }
+      </div>
+    </div>
+    }
+
+    @if (p.tips.length) {
+    <div class="pp-block pp-block--tips">
+      <h3><span class="material-icons">lightbulb</span> Prep tips</h3>
+      <ul class="pp-tips">
+        @for (t of p.tips; track $index) { <li>{{ t }}</li> }
+      </ul>
+    </div>
+    }
+  </div>
+  }
+
+  }
+
+</div>

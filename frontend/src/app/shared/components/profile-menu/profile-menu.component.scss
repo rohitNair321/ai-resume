@@ -1,0 +1,182 @@
+// ── Host ──────────────────────────────────────────────────────────────────────
+
+:host {
+  display: block;
+  position: relative;
+}
+
+// ── Card wrapper ──────────────────────────────────────────────────────────────
+
+.profile-card {
+  position: relative;
+}
+
+// ── Trigger button ────────────────────────────────────────────────────────────
+
+.profile-card__trigger {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.38rem 0.6rem 0.38rem 0.42rem;
+  border: 1px solid var(--border, rgba(0,0,0,0.1));
+  border-radius: 10px;
+  background: var(--surface-alt, rgba(0,0,0,0.03));
+  color: var(--text-primary);
+  cursor: pointer;
+  font-family: inherit;
+  text-align: left;
+  transition: background 0.18s ease, border-color 0.18s ease;
+
+  &:hover {
+    background: color-mix(in srgb, var(--brand-6, #16a34a) 8%, var(--surface, #fff));
+    border-color: var(--brand-6, #16a34a);
+  }
+}
+
+// ── Avatar ────────────────────────────────────────────────────────────────────
+
+.profile-card__avatar {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  object-fit: cover;
+  flex-shrink: 0;
+  box-shadow:
+    0 0 0 2px var(--surface, #fff),
+    0 0 0 3.5px var(--border, rgba(0,0,0,0.18));
+}
+
+.profile-card__initials {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: linear-gradient(
+    135deg,
+    var(--brand-6, #16a34a),
+    color-mix(in srgb, var(--brand-6, #16a34a) 60%, #7c3aed)
+  );
+  color: #fff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 700;
+  font-size: 0.78rem;
+  flex-shrink: 0;
+  user-select: none;
+  box-shadow:
+    0 0 0 2px var(--surface, #fff),
+    0 0 0 3.5px var(--border, rgba(0,0,0,0.18));
+}
+
+// ── Name + email block ────────────────────────────────────────────────────────
+
+.profile-card__info {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+
+  // Hide text label on small screens — only show avatar
+  @media (max-width: 640px) {
+    display: none;
+  }
+}
+
+.profile-card__name {
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 140px;
+  line-height: 1.3;
+}
+
+.profile-card__email {
+  font-size: 0.68rem;
+  color: var(--text-muted, #888);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 140px;
+  line-height: 1.3;
+}
+
+// ── Chevron ───────────────────────────────────────────────────────────────────
+
+.profile-card__chevron {
+  font-size: 1rem;
+  color: var(--text-secondary, #666);
+  flex-shrink: 0;
+  transition: transform 0.18s ease;
+
+  @media (max-width: 640px) {
+    display: none;
+  }
+}
+
+// ── Dropdown (opens downward) ─────────────────────────────────────────────────
+
+.profile-card__dropdown {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  left: auto;
+  min-width: 220px;
+  background: var(--surface, #fff);
+  border: 1px solid var(--border, rgba(0,0,0,0.1));
+  border-radius: 12px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.12);
+  z-index: 1200;
+  padding: 0.3rem;
+  overflow: hidden;
+}
+
+// ── Dropdown items ────────────────────────────────────────────────────────────
+
+.profile-card__item {
+  width: 100%;
+  border: none;
+  background: transparent;
+  color: var(--text-primary);
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.52rem 0.72rem;
+  border-radius: 8px;
+  font-family: inherit;
+  font-size: 0.85rem;
+  cursor: pointer;
+  text-align: left;
+  transition: background 0.15s ease;
+
+  .material-icons {
+    font-size: 1.05rem;
+    color: var(--text-secondary, #666);
+    flex-shrink: 0;
+  }
+
+  &:hover {
+    background: var(--surface-alt, rgba(0,0,0,0.04));
+  }
+
+  &--danger {
+    color: var(--danger, #e74c3c);
+
+    .material-icons {
+      color: var(--danger, #e74c3c);
+    }
+
+    &:hover {
+      background: color-mix(in srgb, var(--danger, #e74c3c) 10%, transparent);
+    }
+  }
+}
+
+// ── Divider ───────────────────────────────────────────────────────────────────
+
+.profile-card__divider {
+  height: 1px;
+  background: var(--border, rgba(0,0,0,0.08));
+  margin: 0.25rem 0.4rem;
+}

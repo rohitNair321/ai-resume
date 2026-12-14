@@ -1,0 +1,313 @@
+<div class="insights-page" @fadeUp>
+
+  <!-- ── Header ─────────────────────────────────────────────────────── -->
+  <div class="insights-header">
+    <div>
+      <h1 class="insights-title">Readiness Dashboard</h1>
+      <p class="insights-sub">Track how your interview readiness and match scores trend over time.</p>
+    </div>
+    @if (isAuthenticated() && !isLoading()) {
+    <button class="icon-btn" (click)="reload()" title="Refresh">
+      <span class="material-icons">refresh</span>
+    </button>
+    }
+  </div>
+
+  @if (!isAuthenticated()) {
+  <app-auth-required
+    featureName="Readiness Dashboard"
+    featureIcon="insights"
+    description="Sign in to see your readiness, match-score and mock-interview trends over time.">
+  </app-auth-required>
+  }
+
+  @if (isAuthenticated()) {
+
+  @if (isLoading()) {
+  <div class="insights-loading">
+    <div class="i-spinner"></div>
+    <p>Loading your insights…</p>
+  </div>
+  }
+
+  @if (error() && !isLoading()) {
+  <div class="insights-error">
+    <span class="material-icons">error_outline</span>
+    {{ error() }}
+  </div>
+  }
+
+  @if (!isLoading() && !error() && data()) {
+
+    @if (!hasAnyData()) {
+    <div class="insights-empty">
+      <span class="material-icons">show_chart</span>
+      <p>No data yet. Run a resume analysis or a mock interview and your trends will appear here.</p>
+      <button class="cta-btn" (click)="goHome()">
+        <span class="material-icons">rocket_launch</span>
+        Run an analysis
+      </button>
+    </div>
+    }
+
+    @if (hasAnyData()) {
+
+    <!-- ── Readiness hero + stat cards ──────────────────────────────── -->
+    <section class="hero-grid">
+
+      <!-- Readiness ring -->
+      <div class="hero-card readiness-card" [class]="ringClass()" @fadeUp>
+        <div class="ring-wrap">
+          <svg viewBox="0 0 120 120" class="ring">
+            <circle class="ring-track" cx="60" cy="60" [attr.r]="ringR" fill="none" stroke-width="10" />
+            <circle class="ring-value" cx="60" cy="60" [attr.r]="ringR" fill="none" stroke-width="10"
+              stroke-linecap="round" [style.stroke-dasharray]="ringDash()"
+              transform="rotate(-90 60 60)" />
+            <text x="60" y="58" class="ring-score">{{ data()!.readiness.current }}</text>
+            <text x="60" y="76" class="ring-unit">/ 100</text>
+          </svg>
+        </div>
+        <div class="readiness-meta">
+          <p class="readiness-label">Interview Readiness</p>
+          @if (data()!.readiness.analyses > 1) {
+          <p class="readiness-delta" [class.delta--up]="data()!.readiness.delta >= 0"
+            [class.delta--down]="data()!.readiness.delta < 0">
+            <span class="material-icons">
+              {{ data()!.readiness.delta >= 0 ? 'trending_up' : 'trending_down' }}
+            </span>
+            {{ deltaLabel(data()!.readiness.delta) }} since last analysis
+          </p>
+          } @else {
+          <p class="readiness-hint">Based on your latest gap analysis</p>
+          }
+        </div>
+      </div>
+
+      <!-- Stat tiles -->
+      <div class="stat-tiles">
+        <div class="stat-tile" @fadeUp>
+          <span class="material-icons stat-icon">description</span>
+          <div>
+            <p class="stat-value">{{ data()!.stats.totalAnalyses }}</p>
+            <p class="stat-label">Analyses run</p>
+          </div>
+        </div>
+        <div class="stat-tile" @fadeUp>
+          <span class="material-icons stat-icon">track_changes</span>
+          <div>
+            <p class="stat-value" [class]="scoreClass(data()!.stats.avgMatchScore)">
+              {{ data()!.stats.avgMatchScore }}%
+            </p>
+            <p class="stat-label">Avg match score</p>
+          </div>
+        </div>
+        <div class="stat-tile" @fadeUp>
+          <span class="material-icons stat-icon">psychology</span>
+          <div>
+            <p class="stat-value">{{ data()!.stats.totalMocks }}</p>
+            <p class="stat-label">Mock interviews</p>
+          </div>
+        </div>
+        <div class="stat-tile" @fadeUp>
+          <span class="material-icons stat-icon">quiz</span>
+          <div>
+            <p class="stat-value">{{ data()!.stats.questionsPracticed }}</p>
+            <p class="stat-label">Gap questions practiced</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ── Outcome-driven recommendations (Phase 15.2) ──────────────── -->
+    @if (recommendations().length) {
+    <section class="recs-card" @fadeUp>
+      <div class="recs-head">
+        <span class="material-icons">tips_and_updates</span>
+        <div>
+          <p class="recs-title">Recommendations</p>
+          <p class="recs-sub">Drawn from what's actually getting you callbacks.</p>
+        </div>
+      </div>
+      <div class="recs-list">
+        @for (r of recommendations(); track $index) {
+        <div class="rec" [class]="'rec--' + r.tone">
+          <span class="material-icons rec__icon">{{ r.icon }}</span>
+          <div class="rec__body">
+            <p class="rec__title">{{ r.title }}</p>
+            <p class="rec__detail">{{ r.detail }}</p>
+          </div>
+        </div>
+        }
+      </div>
+    </section>
+    }
+
+    <!-- ── Trend charts ─────────────────────────────────────────────── -->
+    <section class="trends-grid">
+
+      <!-- Match score trend -->
+      <div class="trend-card" @fadeUp>
+        <div class="trend-head">
+          <div>
+            <p class="trend-title">Match score</p>
+            <p class="trend-sub">Job-fit across analyses</p>
+          </div>
+          @if (matchChart().last !== null) {
+          <span class="trend-latest" [class]="scoreClass(matchChart().last!)">
+            {{ matchChart().last }}%
+          </span>
+          }
+        </div>
+        @if (matchChart().count > 0) {
+        <svg viewBox="0 0 300 90" class="spark spark--brand" preserveAspectRatio="none">
+          @if (matchChart().area) { <path class="spark-area" [attr.d]="matchChart().area" /> }
+          <path class="spark-line" [attr.d]="matchChart().line" />
+          @for (d of matchChart().dots; track $index) {
+          <circle class="spark-dot" [attr.cx]="d.x" [attr.cy]="d.y" r="2.5" />
+          }
+        </svg>
+        } @else {
+        <p class="trend-empty">No analyses yet</p>
+        }
+      </div>
+
+      <!-- Readiness trend -->
+      <div class="trend-card" @fadeUp>
+        <div class="trend-head">
+          <div>
+            <p class="trend-title">Readiness</p>
+            <p class="trend-sub">Gap-analysis readiness score</p>
+          </div>
+          @if (readinessChart().last !== null) {
+          <span class="trend-latest" [class]="scoreClass(readinessChart().last!)">
+            {{ readinessChart().last }}
+          </span>
+          }
+        </div>
+        @if (readinessChart().count > 0) {
+        <svg viewBox="0 0 300 90" class="spark spark--purple" preserveAspectRatio="none">
+          @if (readinessChart().area) { <path class="spark-area" [attr.d]="readinessChart().area" /> }
+          <path class="spark-line" [attr.d]="readinessChart().line" />
+          @for (d of readinessChart().dots; track $index) {
+          <circle class="spark-dot" [attr.cx]="d.x" [attr.cy]="d.y" r="2.5" />
+          }
+        </svg>
+        } @else {
+        <p class="trend-empty">No gap analyses yet</p>
+        }
+      </div>
+
+      <!-- Mock interview trend -->
+      <div class="trend-card" @fadeUp>
+        <div class="trend-head">
+          <div>
+            <p class="trend-title">Mock interview</p>
+            <p class="trend-sub">Average answer score (/10)</p>
+          </div>
+          @if (mockChart().last !== null) {
+          <span class="trend-latest" [class]="scoreClass(mockChart().last!, 10)">
+            {{ mockChart().last }}/10
+          </span>
+          }
+        </div>
+        @if (mockChart().count > 0) {
+        <svg viewBox="0 0 300 90" class="spark spark--green" preserveAspectRatio="none">
+          @if (mockChart().area) { <path class="spark-area" [attr.d]="mockChart().area" /> }
+          <path class="spark-line" [attr.d]="mockChart().line" />
+          @for (d of mockChart().dots; track $index) {
+          <circle class="spark-dot" [attr.cx]="d.x" [attr.cy]="d.y" r="2.5" />
+          }
+        </svg>
+        } @else {
+        <p class="trend-empty">No mock interviews yet</p>
+        }
+      </div>
+    </section>
+
+    <!-- ── Top recurring skill gaps ─────────────────────────────────── -->
+    @if (data()!.topGaps.length) {
+    <section class="gaps-card" @fadeUp>
+      <div class="gaps-head">
+        <span class="material-icons">flag</span>
+        <div>
+          <p class="gaps-title">Recurring skill gaps</p>
+          <p class="gaps-sub">Skills that block you most often across your analyses</p>
+        </div>
+      </div>
+      <div class="gaps-list">
+        @for (gap of data()!.topGaps; track gap.skill) {
+        <div class="gap-chip" [class]="priorityClass(gap.priority)">
+          <span class="gap-skill">{{ gap.skill }}</span>
+          <span class="gap-count">×{{ gap.count }}</span>
+        </div>
+        }
+      </div>
+    </section>
+    }
+
+    <!-- ── Weak Questions to Revisit (merged Review Queue) ──────────── -->
+    @if (visibleWeakQuestions().length > 0) {
+    <section class="weak-card" @fadeUp>
+      <div class="gaps-head">
+        <span class="material-icons">repeat</span>
+        <div>
+          <p class="gaps-title">Weak questions to revisit ({{ visibleWeakQuestions().length }})</p>
+          <p class="gaps-sub">Questions where you scored below 6/10 across assessments and mock interviews. Retry to mark them mastered.</p>
+        </div>
+      </div>
+
+      <div class="weak-list">
+        @for (item of visibleWeakQuestions(); track item.question) {
+        <div class="weak-item" [class.weak-item--mastered]="weakCard(item.question).result?.mastered">
+          <button type="button" class="weak-item__head" (click)="toggleWeak(item.question)">
+            <div class="weak-item__main">
+              @if (item.skill) { <span class="weak-chip">{{ item.skill }}</span> }
+              <p class="weak-item__q">{{ item.question }}</p>
+            </div>
+            <div class="weak-item__side">
+              <span class="weak-score" [class]="scoreClass(item.lastScore, 10)">{{ item.lastScore }}/10</span>
+              <span class="material-icons">{{ expandedWeak() === item.question ? 'expand_less' : 'expand_more' }}</span>
+            </div>
+          </button>
+
+          @if (expandedWeak() === item.question) {
+          <div class="weak-item__body">
+            @if (item.lastFeedback) {
+            <p class="weak-item__prev"><strong>Previous feedback:</strong> {{ item.lastFeedback }}</p>
+            }
+            <textarea class="weak-textarea" rows="3"
+              [ngModel]="weakCard(item.question).answer"
+              (ngModelChange)="updateWeakAnswer(item.question, $event)"
+              placeholder="Write a stronger answer covering what you missed…"></textarea>
+            <div class="weak-actions">
+              <button type="button" class="cta-btn"
+                [disabled]="weakCard(item.question).submitting || !weakCard(item.question).answer.trim()"
+                (click)="submitWeakRetry(item)">
+                {{ weakCard(item.question).submitting ? 'Evaluating…' : 'Submit Retry' }}
+              </button>
+            </div>
+
+            @if (weakCard(item.question).result; as res) {
+            <div class="weak-result" [class.weak-result--pass]="res.mastered">
+              <strong>{{ res.score }}/10 — {{ res.mastered ? 'Mastered! Clearing from list…' : 'Keep sharpening' }}</strong>
+              <p>{{ res.feedback }}</p>
+              @if (res.improvedAnswer) {
+              <p class="weak-model"><em>Model answer:</em> {{ res.improvedAnswer }}</p>
+              }
+            </div>
+            }
+          </div>
+          }
+        </div>
+        }
+      </div>
+    </section>
+    }
+
+    }
+
+  }
+
+  }
+
+</div>

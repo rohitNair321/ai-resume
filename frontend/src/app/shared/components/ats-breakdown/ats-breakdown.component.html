@@ -1,0 +1,176 @@
+<section class="ats-panel" @fadeUp>
+
+  <!-- ── Header ─────────────────────────────────────────────────────── -->
+  <div class="ats-header">
+    <div class="ats-header__left">
+      <span class="ats-badge">
+        <span class="material-icons">verified</span>
+        ATS Compatibility
+      </span>
+      <h2 class="ats-title">Resume Scan</h2>
+      <p class="ats-subtitle">
+        How well your resume passes Applicant Tracking Systems before a human sees it.
+      </p>
+    </div>
+
+    <!-- Parser selector -->
+    <div class="parser-chips">
+      @for (p of parsers; track p.id) {
+      <button class="parser-chip"
+        [class.parser-chip--active]="parser() === p.id"
+        (click)="selectParser(p.id)">
+        {{ p.label }}
+      </button>
+      }
+    </div>
+  </div>
+
+  <!-- ── Loading ─────────────────────────────────────────────────────── -->
+  @if (isLoading()) {
+  <div class="ats-loading">
+    <div class="ats-spinner"></div>
+    <p>Scanning resume…</p>
+  </div>
+  }
+
+  <!-- ── Error ───────────────────────────────────────────────────────── -->
+  @if (error() && !isLoading()) {
+  <div class="ats-error">
+    <span class="material-icons">error_outline</span>
+    {{ error() }}
+    <button class="ats-retry-btn" (click)="runAnalysis()">Retry</button>
+  </div>
+  }
+
+  <!-- ── Results ─────────────────────────────────────────────────────── -->
+  @if (result() && !isLoading()) {
+  <div class="ats-results">
+
+    <!-- Score ring -->
+    <div class="ats-score-wrap">
+      <svg class="score-ring" viewBox="0 0 60 60">
+        <circle class="score-ring__bg" cx="30" cy="30" r="26" />
+        <circle class="score-ring__fill"
+          [class]="'score-ring__fill--' + scoreColor()"
+          cx="30" cy="30" r="26"
+          [style.stroke-dasharray]="dashArray() + ' ' + circumference"
+          transform="rotate(-90 30 30)" />
+      </svg>
+      <div class="score-number" [class]="'score-number--' + scoreColor()">
+        {{ result()!.score }}
+      </div>
+      <p class="score-label">/ 100</p>
+    </div>
+
+    <!-- Grid: sections + issues -->
+    <div class="ats-grid">
+
+      <!-- Section checklist -->
+      <div class="ats-card">
+        <h3 class="ats-card__title">
+          <span class="material-icons">checklist</span> Resume Sections
+        </h3>
+        <ul class="section-list">
+          @for (sec of sectionList(); track sec.name) {
+          <li class="section-item" [class.section-item--ok]="sec.found" [class.section-item--missing]="!sec.found">
+            <span class="material-icons section-icon">
+              {{ sec.found ? 'check_circle' : 'cancel' }}
+            </span>
+            {{ capitalize(sec.name) }}
+          </li>
+          }
+        </ul>
+      </div>
+
+      <!-- Keyword density -->
+      <div class="ats-card">
+        <h3 class="ats-card__title">
+          <span class="material-icons">analytics</span> Content Quality
+        </h3>
+        <div class="kd-row">
+          <span class="kd-label">Total words</span>
+          <span class="kd-value">{{ result()!.keyword_density.total_words }}</span>
+        </div>
+        <div class="kd-row">
+          <span class="kd-label">Action verbs</span>
+          <span class="kd-value">{{ result()!.keyword_density.action_verb_count }}</span>
+        </div>
+        <div class="kd-bar-wrap">
+          <div class="kd-bar"
+            [style.width.%]="(result()!.keyword_density.action_verb_ratio * 100) | number:'1.0-0'">
+          </div>
+        </div>
+        <p class="kd-hint">Aim for ≥ 2% action verbs (led, built, improved…)</p>
+      </div>
+
+      <!-- Naukri-specific checklist -->
+      @if (result()!.naukri) {
+      <div class="ats-card ats-card--naukri">
+        <h3 class="ats-card__title">
+          <span class="material-icons">work_outline</span> Naukri / RChilli Checklist
+        </h3>
+        <ul class="section-list">
+          <li class="section-item" [class.section-item--ok]="result()!.naukri!.has_mobile" [class.section-item--missing]="!result()!.naukri!.has_mobile">
+            <span class="material-icons section-icon">{{ result()!.naukri!.has_mobile ? 'check_circle' : 'cancel' }}</span>
+            Indian mobile number (10-digit)
+          </li>
+          <li class="section-item" [class.section-item--ok]="result()!.naukri!.has_email" [class.section-item--missing]="!result()!.naukri!.has_email">
+            <span class="material-icons section-icon">{{ result()!.naukri!.has_email ? 'check_circle' : 'cancel' }}</span>
+            Email address
+          </li>
+          <li class="section-item" [class.section-item--ok]="result()!.naukri!.has_linkedin" [class.section-item--missing]="!result()!.naukri!.has_linkedin">
+            <span class="material-icons section-icon">{{ result()!.naukri!.has_linkedin ? 'check_circle' : 'cancel' }}</span>
+            LinkedIn URL
+          </li>
+          @if (result()!.naukri!.has_dob) {
+          <li class="section-item section-item--missing">
+            <span class="material-icons section-icon">cancel</span>
+            Date of birth present (remove it)
+          </li>
+          }
+          @if (result()!.naukri!.has_salary_mentioned) {
+          <li class="section-item section-item--missing">
+            <span class="material-icons section-icon">cancel</span>
+            Salary mentioned in resume (move to Naukri profile)
+          </li>
+          }
+        </ul>
+      </div>
+      }
+
+      <!-- Formatting issues -->
+      @if (result()!.formatting_issues.length > 0) {
+      <div class="ats-card ats-card--warn">
+        <h3 class="ats-card__title">
+          <span class="material-icons">warning_amber</span> Formatting Warnings
+        </h3>
+        <ul class="issue-list">
+          @for (issue of result()!.formatting_issues; track $index) {
+          <li class="issue-item">
+            <span class="material-icons">report_problem</span>
+            {{ issue }}
+          </li>
+          }
+        </ul>
+      </div>
+      }
+
+      <!-- Suggestions -->
+      @if (result()!.suggestions.length > 0) {
+      <div class="ats-card ats-card--tip">
+        <h3 class="ats-card__title">
+          <span class="material-icons">lightbulb</span> How to Improve
+        </h3>
+        <ul class="tip-list">
+          @for (tip of result()!.suggestions; track $index) {
+          <li class="tip-item">{{ tip }}</li>
+          }
+        </ul>
+      </div>
+      }
+
+    </div>
+  </div>
+  }
+
+</section>

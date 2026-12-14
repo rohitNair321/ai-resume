@@ -1,0 +1,64 @@
+.nb { position: relative; display: inline-flex; }
+
+.nb__btn {
+  position: relative; width: 38px; height: 38px; border-radius: 50%; cursor: pointer;
+  border: none; background: none; display: flex; align-items: center; justify-content: center;
+  color: var(--text-secondary, #666); transition: background 0.15s, color 0.15s;
+  .material-icons { font-size: 21px; }
+  &:hover { background: var(--surface-alt, #f2f2f2); color: var(--text-primary, #111); }
+}
+.nb__badge {
+  position: absolute; top: 4px; right: 4px; min-width: 16px; height: 16px; padding: 0 4px;
+  border-radius: 999px; background: #e74c3c; color: #fff;
+  font-size: 0.62rem; font-weight: 800; line-height: 16px; text-align: center;
+  box-shadow: 0 0 0 2px var(--surface, #fff);
+}
+
+.nb__panel {
+  position: absolute; top: calc(100% + 8px); right: 0; z-index: 200;
+  width: 320px; max-width: calc(100vw - 2rem);
+  background: var(--surface, #fff); border: 1px solid var(--border, #e0e0e0);
+  border-radius: var(--radius-13, 12px); box-shadow: var(--shadow-4, 0 8px 28px rgba(0,0,0,0.14));
+  overflow: hidden;
+}
+.nb__head {
+  padding: 0.7rem 0.9rem; font-size: 0.85rem; font-weight: 700; color: var(--text-primary, #111);
+  border-bottom: 1px solid var(--border, #eee);
+}
+.nb__list { max-height: 360px; overflow-y: auto; display: flex; flex-direction: column; }
+.nb__item {
+  display: flex; gap: 0.6rem; padding: 0.7rem 0.9rem; text-align: left; width: 100%;
+  background: none; border: none; border-bottom: 1px solid var(--border, #f0f0f0); cursor: default;
+  &--clickable { cursor: pointer; &:hover { background: var(--surface-alt, #fafafa); } }
+  &:last-child { border-bottom: none; }
+}
+.nb__item-icon { font-size: 19px; color: var(--brand-6, #6c63ff); flex-shrink: 0; margin-top: 2px; }
+.nb__item-go { font-size: 18px; color: var(--text-muted, #bbb); flex-shrink: 0; align-self: center; }
+.nb__item-body { display: flex; flex-direction: column; gap: 0.15rem; min-width: 0; flex: 1; }
+.nb__item-title { font-size: 0.84rem; font-weight: 700; color: var(--text-primary, #111); }
+.nb__item-text { font-size: 0.78rem; line-height: 1.4; color: var(--text-secondary, #666); }
+
+/* Level accents */
+.nb__item { border-left: 3px solid transparent; }
+.nb__item--warning  { border-left-color: #f0a500; .nb__item-icon { color: #c98600; } }
+.nb__item--critical { border-left-color: #e74c3c; .nb__item-icon { color: #e74c3c; }
+  background: color-mix(in srgb, #e74c3c 4%, transparent); }
+
+.nb__empty {
+  display: flex; align-items: center; gap: 0.5rem; padding: 1.5rem 0.9rem;
+  font-size: 0.82rem; color: var(--text-secondary, #666); justify-content: center;
+  .material-icons { font-size: 18px; color: #00c864; }
+}
+
+/* Sidebar variant: the sidebar has `overflow: hidden` and is narrower than the panel,
+   so an absolutely-positioned panel gets clipped (opens but invisible). Use fixed
+   positioning to escape the clip and open UPWARD from the bottom-left.
+   `:host(.nb--left)` reacts to the class the sidebar sets on this component's host. */
+:host(.nb--left) .nb__panel {
+  position: fixed;
+  left: 12px;
+  bottom: 74px;      // just above the sidebar footer
+  top: auto; right: auto;
+  width: 300px; max-width: calc(100vw - 24px);
+  z-index: 1300;     // above the sidebar (--sidebar-z ~1050)
+}

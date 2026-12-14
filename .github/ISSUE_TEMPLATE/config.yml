@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Open Live App (Sprint 1 Beta)
+    url: https://prepai-frontend-ov57.onrender.com
+    about: Launch PrepAI Studio on Render to verify or reproduce issues
+  - name: API Health Check
+    url: https://prepai-api-1za3.onrender.com/health
+    about: Verify the .NET 8 backend is awake and healthy

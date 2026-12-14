@@ -1,0 +1,33 @@
+<footer class="site-footer">
+  <div class="site-footer__container">
+    <div class="site-footer__columns">
+      <section>
+        <h4>Product</h4>
+        <a href="#">Interview Copilot</a>
+        <a href="#">Question Matrix</a>
+        <a href="#">Resume Insights</a>
+      </section>
+      <section>
+        <h4>Company</h4>
+        <a href="#">About</a>
+        <a href="#">Careers</a>
+        <a href="#">Contact</a>
+      </section>
+      <section>
+        <h4>Resources</h4>
+        <a href="#">Documentation</a>
+        <a href="#">Privacy</a>
+        <a href="#">Terms</a>
+      </section>
+      <section>
+        <h4>{{ profileData()?.full_name || 'PrepAI Studio' }}</h4>
+        <p>Build interview confidence with role-specific, resume-aware AI guidance.</p>
+      </section>
+    </div>
+
+    <div class="site-footer__bottom">
+      <span>© {{ currentYear }} {{ profileData()?.full_name || 'PrepAI Studio' }}</span>
+      <button type="button" (click)="scrollToSection($event, '#home')">Back To Top</button>
+    </div>
+  </div>
+</footer>

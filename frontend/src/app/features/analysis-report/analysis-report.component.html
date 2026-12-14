@@ -1,0 +1,251 @@
+<main class="ar-page" @fadeUp>
+
+  <!-- Top Breadcrumb & Actions -->
+  <header class="ar-topbar">
+    <a routerLink="/home" class="ar-back">
+      <span class="material-icons" aria-hidden="true">arrow_back</span> New Analysis
+    </a>
+    @if (resumeData()?.id && isAuthenticated()) {
+    <a class="ar-builder-link" [routerLink]="['/resume/builder']"
+      [queryParams]="{ importFrom: resumeData()!.id, feedback: '1' }">
+      <span class="material-icons" aria-hidden="true">edit_document</span> Open in Resume Builder
+    </a>
+    }
+  </header>
+
+  @if (isLoading()) {
+  <div class="ar-state">
+    <div class="ar-spinner"></div>
+    <p>Loading your analysis report…</p>
+  </div>
+  }
+
+  @if (error() && !isLoading()) {
+  <div class="ar-state ar-state--error">
+    <span class="material-icons">error_outline</span>
+    <p>{{ error() }}</p>
+    <a routerLink="/home" class="ar-btn ar-btn--primary">Start a New Analysis</a>
+  </div>
+  }
+
+  @if (!isLoading() && !error()) {
+
+  @if (!isAuthenticated()) {
+  <aside class="ar-guest-banner" role="region" aria-label="Save your report">
+    <div class="ar-guest-banner__copy">
+      <span class="material-icons" aria-hidden="true">workspace_premium</span>
+      <div>
+        <strong>You're viewing a temporary guest report</strong>
+        <p>Create a free account to save this analysis, track assessment scores over time, and unlock AI Resume Tailoring &amp; Cover Letters.</p>
+      </div>
+    </div>
+    <div class="ar-guest-banner__actions">
+      <a routerLink="/auth/login" class="ar-btn ar-btn--ghost">Sign In</a>
+      <a routerLink="/auth/register" class="ar-btn ar-btn--primary">Create Free Account</a>
+    </div>
+  </aside>
+  }
+
+  <div class="ar-heading">
+    <h1>{{ title() }}</h1>
+    @if (jobMatch()?.summary) {
+    <p class="ar-summary-text">{{ jobMatch()!.summary }}</p>
+    }
+  </div>
+
+  <!-- ══════════════════════════════ 1. UNIFIED ROLE FIT & ATS CARD ═══════ -->
+  <section class="ar-card ar-fit-card" aria-label="Role fit and skill summary">
+    <div class="ar-fit-grid">
+      <div class="ar-metrics">
+        <div class="ar-metric" [class.ar-metric--high]="isHighMatch()">
+          <span class="ar-metric__val">{{ jobMatch()?.matchScore ?? 0 }}%</span>
+          <span class="ar-metric__label">Role Match</span>
+        </div>
+        @if (gapAnalysis()) {
+        <div class="ar-metric">
+          <span class="ar-metric__val">{{ gapAnalysis()!.readinessScore }}<small>/100</small></span>
+          <span class="ar-metric__label">Readiness</span>
+        </div>
+        }
+      </div>
+
+      <div class="ar-skills-col">
+        <div class="ar-skill-group">
+          <span class="ar-skill-label">Matched skills</span>
+          <div class="ar-chips">
+            @for (skill of (jobMatch()?.matchedSkills ?? []).slice(0, 8); track skill) {
+            <span class="ar-chip ar-chip--ok">{{ skill }}</span>
+            } @empty { <span class="ar-muted">No matched skills listed</span> }
+          </div>
+        </div>
+
+        <div class="ar-skill-group">
+          <span class="ar-skill-label">Gaps to address</span>
+          <div class="ar-chips">
+            @for (g of blockingSkills().slice(0, 8); track g.skill) {
+            <span class="ar-chip ar-chip--gap">{{ g.skill }}</span>
+            } @empty { <span class="ar-muted">No major gaps detected</span> }
+          </div>
+        </div>
+      </div>
+    </div>
+
+    @if (resumeData()?.id) {
+    <div class="ar-ats-toggle-row">
+      <button type="button" class="ar-link-btn" (click)="showAtsDetails.set(!showAtsDetails())">
+        <span class="material-icons" aria-hidden="true">{{ showAtsDetails() ? 'expand_less' : 'fact_check' }}</span>
+        {{ showAtsDetails() ? 'Hide detailed ATS breakdown' : 'View detailed ATS breakdown' }}
+      </button>
+    </div>
+
+    @if (showAtsDetails()) {
+    <div class="ar-ats-drawer" @fadeUp>
+      <app-ats-breakdown [resumeId]="resumeData()?.id ?? null" />
+    </div>
+    }
+    }
+  </section>
+
+  <!-- ══════════════════════════════ 2. RESUME ASSESSMENT LAUNCH + HISTORY ─ -->
+  <section class="ar-card ar-assessment-card" aria-label="Resume-grounded assessment">
+    <div class="ar-assessment-hero">
+      <div class="ar-assessment-hero__copy">
+        <span class="ar-eyebrow">
+          <span class="material-icons" aria-hidden="true">verified_user</span> Focused Assessment
+        </span>
+        <h2>Test your depth on your own resume</h2>
+        <p>
+          Questions are locked inside a timed, copy-protected session with randomized answer order.
+          Your score and full per-question breakdown are revealed once you finish.
+        </p>
+
+        @if (questions().length > 0) {
+        <div class="ar-format-pills">
+          <span><span class="material-icons">quiz</span> {{ questions().length }} questions</span>
+          @if (questionFormatCounts().single > 0) {
+          <span>{{ questionFormatCounts().single }} Single Choice</span>
+          }
+          @if (questionFormatCounts().multi > 0) {
+          <span>{{ questionFormatCounts().multi }} Multi-Select</span>
+          }
+          @if (questionFormatCounts().text > 0) {
+          <span>{{ questionFormatCounts().text }} Written</span>
+          }
+          <span><span class="material-icons">timer</span> 45s–90s / Q</span>
+        </div>
+        }
+      </div>
+
+      <div class="ar-assessment-hero__cta">
+        <button type="button" class="ar-btn ar-btn--primary ar-btn--lg"
+          [disabled]="questions().length === 0"
+          (click)="startAssessment()">
+          <span class="material-icons" aria-hidden="true">play_arrow</span>
+          {{ attempts().length > 0 ? 'Retake Assessment' : 'Start Assessment' }}
+        </button>
+      </div>
+    </div>
+
+    @if (attempts().length > 0) {
+    <div class="ar-attempts">
+      <h3 class="ar-attempts__title">Recorded attempts</h3>
+      <div class="ar-attempts__list">
+        @for (attempt of attempts(); track attempt.id; let i = $index) {
+        <div class="ar-attempt-row">
+          <div class="ar-attempt-row__main">
+            <strong>Attempt #{{ attempts().length - i }}</strong>
+            <span class="ar-attempt-score"
+              [class.ar-attempt-score--high]="attempt.percentage >= 75"
+              [class.ar-attempt-score--mid]="attempt.percentage >= 50 && attempt.percentage < 75">
+              {{ attempt.percentage }}% ({{ attempt.correctCount }}/{{ attempt.totalQuestions }})
+            </span>
+            <span class="ar-attempt-meta">{{ formatDuration(attempt.durationSeconds) }}</span>
+            @if (attempt.tabSwitches > 0) {
+            <span class="ar-attempt-meta ar-attempt-meta--warn">{{ attempt.tabSwitches }} tab switch{{ attempt.tabSwitches === 1 ? '' : 'es' }}</span>
+            }
+            <span class="ar-attempt-meta">{{ attempt.completedAt | date:'mediumDate' }}</span>
+          </div>
+          <button type="button" class="ar-btn ar-btn--ghost" (click)="viewAttemptScorecard(attempt)">
+            <span class="material-icons" aria-hidden="true">analytics</span> View Scorecard
+          </button>
+        </div>
+        }
+      </div>
+    </div>
+    }
+  </section>
+
+  <!-- ══════════════════════════════ 3. TAILOR & COVER LETTER (FOR THIS JD) ─ -->
+  @if (resumeData()?.id) {
+  <section class="ar-card" aria-label="Tailor resume and cover letter">
+    <div class="ar-section-head">
+      <div>
+        <h2>Tailor for this role</h2>
+        <p>Rewrite resume bullets or draft a cover letter aligned directly to this job description.</p>
+      </div>
+      @if (isAuthenticated()) {
+      <div class="ar-seg">
+        <button type="button" [class.active]="tailorTab() === 'tailor'" (click)="tailorTab.set('tailor')">
+          <span class="material-icons">auto_fix_high</span> Tailor Bullets
+        </button>
+        <button type="button" [class.active]="tailorTab() === 'cover-letter'" (click)="tailorTab.set('cover-letter')">
+          <span class="material-icons">mail_outline</span> Cover Letter
+        </button>
+      </div>
+      }
+    </div>
+
+    @if (isAuthenticated()) {
+      @if (tailorTab() === 'tailor') {
+      <app-resume-tailor [resumeId]="resumeData()?.id ?? null" [jobDescription]="jobDescription()" />
+      } @else {
+      <app-cover-letter [resumeId]="resumeData()?.id ?? null" [jobDescription]="jobDescription()" />
+      }
+    } @else {
+    <div class="ar-locked-cta">
+      <div class="ar-locked-cta__copy">
+        <span class="material-icons" aria-hidden="true">lock_open</span>
+        <div>
+          <strong>Sign in free to tailor bullets &amp; generate a cover letter</strong>
+          <p>Your resume and job description are already analyzed — sign in to rewrite high-impact bullets and save your work.</p>
+        </div>
+      </div>
+      <a routerLink="/auth/register" class="ar-btn ar-btn--primary">
+        <span class="material-icons" aria-hidden="true">person_add</span> Unlock Free
+      </a>
+    </div>
+    }
+  </section>
+  }
+
+  <!-- ══════════════════════════════ 4. SUBTLE NEXT-STEP HANDOFF ══════════ -->
+  <section class="ar-handoff" aria-label="Next preparation steps">
+    <div>
+      <strong>Ready for live practice on this role?</strong>
+      <p>Jump straight into a timed mock interview or live Monaco coding arena pre-loaded with this resume.</p>
+    </div>
+    <div class="ar-handoff__actions">
+      <button type="button" class="ar-btn ar-btn--ghost" (click)="launchInterview('technical')">
+        <span class="material-icons" aria-hidden="true">psychology</span> Mock Interview
+      </button>
+      <button type="button" class="ar-btn ar-btn--primary" (click)="launchInterview('coding')">
+        <span class="material-icons" aria-hidden="true">terminal</span> Coding Arena
+      </button>
+    </div>
+  </section>
+
+  }
+
+</main>
+
+<!-- Locked Focused Assessment Modal + Two-Column Split Scorecard -->
+<app-assessment-modal
+  [visible]="modalVisible()"
+  [questions]="questions()"
+  [resumeId]="resumeData()?.id ?? null"
+  [questionSetId]="questionSetId()"
+  [isAuthenticated]="isAuthenticated()"
+  [viewAttempt]="viewingAttempt()"
+  (completed)="onAssessmentCompleted($event)"
+  (closed)="onModalClosed()">
+</app-assessment-modal>

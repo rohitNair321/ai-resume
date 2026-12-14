@@ -1,0 +1,268 @@
+<main class="home-workspace">
+
+  <!-- ══════════════════════════════════════════════ CLEAN ENTRY SCREEN ════ -->
+  @if (!isLoading()) {
+  <section class="entry-screen entry-screen--clean" @fadeUp aria-labelledby="home-title">
+    <div class="entry-heading entry-heading--compact">
+      <h1 id="home-title">Analyze your resume for your target role</h1>
+      <p>Upload a PDF resume and paste the job description to get your role fit score, timed assessment, and tailoring
+        suggestions.</p>
+    </div>
+
+    <section class="entry-card" aria-label="Resume and job description">
+      <div class="entry-card__fields">
+        <div class="entry-field">
+          <div class="entry-field__heading">
+            <div>
+              <span class="entry-field__eyebrow">Step 1</span>
+              <h2>Upload resume (PDF)</h2>
+            </div>
+            <span class="file-limit">PDF · 5 MB max</span>
+          </div>
+
+          <button class="upload-zone" type="button" [class.upload-zone--dragging]="isDragOver()"
+            [class.upload-zone--selected]="!!selectedFile()" (click)="triggerFileInput()"
+            (dragover)="onDragOver($event)" (dragleave)="onDragLeave()" (drop)="onDrop($event)" [disabled]="isLoading()"
+            aria-label="Choose or drop a PDF resume">
+            <span class="upload-zone__icon material-icons" aria-hidden="true">{{ selectedFile() ? 'task' : 'upload_file'
+              }}</span>
+            @if (selectedFile()) {
+            <span class="upload-zone__title">{{ selectedFile()!.name }}</span>
+            <span class="file-status"><span class="material-icons" aria-hidden="true">check_circle</span> Ready to
+              analyze</span>
+            } @else {
+            <span class="upload-zone__title">Drop your PDF resume here</span>
+            <span class="upload-zone__hint">or <span class="upload-zone__browse">browse files</span></span>
+            <span class="upload-zone__formats">PDF format</span>
+            }
+          </button>
+          @if (selectedFile()) {
+          <button class="remove-file" type="button" (click)="removeFile()">
+            <span class="material-icons" aria-hidden="true">close</span> Remove file
+          </button>
+          }
+        </div>
+
+        <div class="entry-field entry-field--jd">
+          <div class="entry-field__heading">
+            <div>
+              <span class="entry-field__eyebrow">Step 2</span>
+              <h2>Paste job description</h2>
+            </div>
+            <span class="optional-label">Required</span>
+          </div>
+          <label class="visually-hidden" for="target-job-description">Paste the target Job Description here</label>
+          <textarea id="target-job-description" class="jd-input" [ngModel]="inputText()"
+            (ngModelChange)="inputText.set($event)"
+            placeholder="Paste the role responsibilities and required skills here..." rows="9"
+            [disabled]="isLoading()"></textarea>
+        </div>
+      </div>
+
+      @if (errorMessage()) {
+      <div class="workspace-error" role="alert">
+        <span class="material-icons" aria-hidden="true">error_outline</span>{{ errorMessage() }}
+      </div>
+      }
+
+      <div class="entry-card__action">
+        <p><span class="material-icons" aria-hidden="true">lock</span> Your resume stays private</p>
+        <button class="generate-button" type="button" (click)="runAnalysis()" [disabled]="!canSubmit()">
+          Analyze &amp; Prepare <span class="material-icons" aria-hidden="true">arrow_forward</span>
+        </button>
+      </div>
+    </section>
+
+    <!-- ── Compact Recent Analyses (Signed-in Users) ─────────────────────── -->
+    @if (isAuthenticated() && recentSessions().length > 0) {
+    <section class="recent-strip" aria-label="Recent resume analyses">
+      <div class="recent-strip__head">
+        <h2>Recent analyses</h2>
+        <span>Click any report to continue where you left off</span>
+      </div>
+      <div class="recent-strip__grid">
+        @for (session of recentSessions(); track session.id) {
+        <div class="recent-card" role="button" tabindex="0" (click)="openRecentSession(session)"
+          (keydown.enter)="openRecentSession(session)">
+          <div class="recent-card__top">
+            <span class="material-icons" aria-hidden="true">description</span>
+            <div class="recent-card__top-right">
+              @if (session.matchScore != null) {
+              <span class="recent-card__score" [class.recent-card__score--high]="session.matchScore >= 70">
+                {{ session.matchScore }}% fit
+              </span>
+              }
+              <button type="button" class="recent-card__delete" (click)="deleteRecentSession(session, $event)"
+                title="Delete analysis" aria-label="Delete analysis">
+                <span class="material-icons" aria-hidden="true">delete_outline</span>
+              </button>
+            </div>
+          </div>
+          <strong class="recent-card__title">{{ session.title }}</strong>
+          <span class="recent-card__meta">Open report →</span>
+        </div>
+        }
+      </div>
+    </section>
+    }
+
+    <!-- ── Subtle On-Demand Sample Preview Toggle ────────────────────────── -->
+    <div class="sample-toggle-row">
+      <button type="button" class="sample-toggle-btn" (click)="toggleSamplePreview()">
+        <span class="material-icons" aria-hidden="true">{{ showSamplePreview() ? 'expand_less' : 'play_circle_outline'
+          }}</span>
+        {{ showSamplePreview() ? 'Hide sample preview' : 'New here? Try a quick sample preview' }}
+      </button>
+    </div>
+
+    @if (showSamplePreview()) {
+    <section class="sandbox-container sandbox-container--compact" @fadeUp aria-labelledby="sandbox-title">
+      <div class="sandbox-samples" role="group" aria-label="Choose a sample role">
+        @for (sample of demoSamples; track sample.role; let i = $index) {
+        <button type="button" class="sandbox-sample" [class.sandbox-sample--active]="selectedDemoIndex() === i"
+          (click)="selectDemoSample(i)" [disabled]="demoRunning()">
+          <span class="material-icons" aria-hidden="true">{{ i === 0 ? 'dns' : 'web' }}</span>
+          <span><strong>{{ sample.role }}</strong><small>{{ sample.stack }}</small></span>
+        </button>
+        }
+      </div>
+
+      @if (!demoRunning() && !demoComplete()) {
+      <div class="sandbox-launch-row">
+        <span><span class="material-icons" aria-hidden="true">bolt</span> Local 3-second preview — no files
+          uploaded</span>
+        <button class="sandbox-launch" type="button" (click)="runDemo()">Run Sample Preview</button>
+      </div>
+      }
+
+      @if (demoRunning()) {
+      <div class="sandbox-progress" aria-live="polite">
+        <div class="sandbox-progress__steps">
+          @for (step of demoSteps; track step; let i = $index) {
+          <div class="sandbox-progress__step" [class.sandbox-progress__step--done]="i < demoStep()"
+            [class.sandbox-progress__step--active]="i === demoStep()">
+            <span>@if (i < demoStep()) { <span class="material-icons">check</span> } @else if (i === demoStep()) { <span
+              class="sandbox-mini-loader"></span> } @else { {{ i + 1 }} }</span>
+            <strong>{{ step }}</strong>
+          </div>
+          }
+        </div>
+      </div>
+      }
+
+      @if (demoComplete()) {
+      <div class="sandbox-workbench" @fadeUp>
+        <div class="sandbox-workbench__header">
+          <div><span class="sandbox-live-dot"></span><span>Sample Preview</span></div>
+          <button type="button" class="sandbox-reset" (click)="demoComplete.set(false)">Reset</button>
+        </div>
+        <div class="sandbox-question-grid">
+          @for (question of demoQuestions; track $index; let i = $index) {
+          <article class="sandbox-question">
+            <div class="sandbox-question__top"><span>QUESTION 0{{ i + 1 }}</span><span class="sandbox-difficulty">{{ i
+                === 0 ? 'Medium' : 'Hard' }}</span></div>
+            <h3>{{ question.prompt }}</h3>
+            <fieldset class="sandbox-options">
+              <legend class="visually-hidden">Choose the strongest response</legend>
+              @for (option of question.options; track $index; let optionIndex = $index) {
+              <label class="sandbox-option" [class.sandbox-option--selected]="demoAnswers()[i] === optionIndex"
+                [class.sandbox-option--correct]="demoAnswers()[i] === optionIndex && optionIndex === question.correct"
+                [class.sandbox-option--incorrect]="demoAnswers()[i] === optionIndex && optionIndex !== question.correct">
+                <input type="radio" [name]="'demo-question-' + i" [checked]="demoAnswers()[i] === optionIndex"
+                  (change)="selectDemoAnswer(i, optionIndex)">
+                <span class="sandbox-option__radio"></span>
+                <span>{{ option }}</span>
+              </label>
+              }
+            </fieldset>
+          </article>
+          }
+        </div>
+      </div>
+      }
+    </section>
+    }
+  </section>
+  }
+
+  <!-- ══════════════════════════════════ STREAMLINED 1-CARD 5-STAGE LOADER ─ -->
+  @if (isLoading()) {
+  <section class="pipeline-screen" @fadeIn aria-labelledby="pipeline-title">
+
+    <!-- Single Cohesive Progress Card -->
+    <div class="pipeline-hero pipeline-hero--unified">
+      <div class="pipeline-hero__main">
+        <div class="pipeline-hero__spinner" aria-hidden="true">
+          <span class="hero-ring hero-ring--outer"></span>
+          <span class="hero-ring hero-ring--inner"></span>
+          <span class="material-icons hero-ring__icon">{{ activeStage().icon }}</span>
+        </div>
+
+        <div class="pipeline-hero__body">
+          <div class="pipeline-hero__meta">
+            <span class="eyebrow"><span class="live-indicator"></span> Live analysis · {{ formattedElapsed() }}</span>
+            <span class="pipeline-hero__pct">{{ pipelineProgressPct() }}%</span>
+          </div>
+          <h1 id="pipeline-title">{{ activeStage().label }}</h1>
+          <p class="pipeline-hero__detail">{{ activeStage().activeDetail }}</p>
+
+          <div class="pipeline-progressbar" role="progressbar" [attr.aria-valuenow]="pipelineProgressPct()"
+            aria-valuemin="0" aria-valuemax="100">
+            <div class="pipeline-progressbar__fill" [style.width.%]="pipelineProgressPct()"></div>
+          </div>
+
+          <div class="pipeline-context pipeline-context--left">
+            <span class="context-badge"><span class="material-icons" aria-hidden="true">description</span>{{
+              activeFileName() || 'Your resume' }}</span>
+            <span class="context-badge context-badge--role"><span class="material-icons"
+                aria-hidden="true">work_outline</span>{{ targetRole() }}</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Compact Inline 5-Step Rail (Inside Same Card) -->
+      <ol class="pipeline-rail" aria-label="Analysis stages">
+        @for (step of analysisSteps(); track step.key; let index = $index) {
+        <li class="pipeline-rail__step" [class.pipeline-rail__step--active]="step.status === 'active'"
+          [class.pipeline-rail__step--done]="step.status === 'done'"
+          [class.pipeline-rail__step--failed]="step.status === 'failed'">
+          <span class="pipeline-rail__dot">
+            @if (step.status === 'done') { <span class="material-icons" aria-hidden="true">check</span> }
+            @else if (step.status === 'failed') { <span class="material-icons" aria-hidden="true">priority_high</span> }
+            @else { {{ index + 1 }} }
+          </span>
+          <span class="pipeline-rail__label">{{ step.label }}</span>
+        </li>
+        }
+      </ol>
+
+      <!-- Collapsible Activity Details (Hidden by Default) -->
+      @if (pipelineLogs().length > 0) {
+      <details class="pipeline-log-toggle">
+        <summary>
+          <span class="material-icons" aria-hidden="true">terminal</span>
+          View activity log ({{ pipelineLogs().length }})
+        </summary>
+        <div class="pipeline-log__body" role="log" aria-live="polite" aria-relevant="additions text">
+          @for (entry of pipelineLogs(); track entry.id) {
+          <p class="pipeline-log__entry" [class.pipeline-log__entry--error]="entry.tone === 'error'">
+            <time>{{ entry.time }}</time><span class="pipeline-log__bullet" aria-hidden="true">›</span>{{ entry.message
+            }}
+          </p>
+          }
+        </div>
+      </details>
+      }
+    </div>
+  </section>
+  }
+
+  <input type="file" #fileInput id="resume-upload" hidden (change)="onFileSelected($event)"
+    accept=".pdf,application/pdf">
+    
+  @if (confirmDeleteSession()) {
+  <app-confirm-modal title="Delete analysis?" [message]="confirmDeleteMessage()" confirmLabel="Delete"
+    cancelLabel="Keep it" variant="danger" (confirmed)="confirmSessionDelete()" (cancelled)="cancelSessionDelete()">
+  </app-confirm-modal>
+  }
+</main>

@@ -1,0 +1,30 @@
+services:
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: prepai-backend
+    restart: unless-stopped
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production
+      ASPNETCORE_URLS: http://+:3000
+      ConnectionStrings__Default: "${CONNECTION_STRING:?Set CONNECTION_STRING to a PostgreSQL connection string}"
+      App__FrontendUrl: http://localhost:4200
+      App__CorsOrigins: http://localhost:4200,http://127.0.0.1:4200
+      App__CrossSiteCookies: "false"
+      Ai__Ollama__BaseUrl: "${OLLAMA_BASE_URL:-http://host.docker.internal:11434}"
+    ports:
+      - "3000:3000"
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+      args:
+        API_URL: http://localhost:3000
+    container_name: prepai-frontend
+    restart: unless-stopped
+    depends_on:
+      - backend
+    ports:
+      - "4200:80"

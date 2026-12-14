@@ -1,0 +1,303 @@
+<aside class="sidebar" [class.sidebar--collapsed]="appConfig.appConfiguration.collapsed"
+  [attr.data-mobile]="appConfig.appConfiguration.isMobile" role="navigation" aria-label="Main navigation">
+
+  <nav class="sidebar__menu" aria-label="Sidebar navigation">
+    <ul class="sidebar__menu-list list-unstyled mb-0">
+
+      <!-- Admin link — only visible to SUPER_ADMIN users -->
+      @if (authService.user()?.role === 'SUPER_ADMIN') {
+      <li class="sidebar__item">
+        <a routerLink="/admin" class="sidebar__link sidebar__link--admin"
+          [class.active-item]="activeUrl().startsWith('/admin')"
+          title="Super Admin Dashboard">
+          <span class="material-icons sidebar__icon">admin_panel_settings</span>
+          @if (!appConfig.appConfiguration.collapsed) {
+          <span class="sidebar__label">Admin</span>
+          }
+        </a>
+      </li>
+      }
+
+      @for (item of primaryMenuItems(); track item.key || item.label) {
+      @if (!featureFlags.isHiddenForGuest(item.featureKey)) {
+      <li class="sidebar__item" [class.sidebar__item--expanded]="item.expanded">
+        @if (item.subMenu?.length) {
+        <button class="sidebar__link" (click)="item.expanded = !item.expanded" [title]="item.tooltip ?? ''">
+          <span class="material-icons sidebar__icon">{{ item.icon || 'folder' }}</span>
+          @if (!appConfig.appConfiguration.collapsed) {
+          <span class="sidebar__label">{{ item.label }}</span>
+          <span class="material-icons sidebar__chevron ms-auto">{{ item.expanded ? 'expand_less' : 'expand_more' }}</span>
+          }
+        </button>
+
+        @if (item.expanded && !appConfig.appConfiguration.collapsed) {
+        <ul class="sidebar__submenu list-unstyled mb-0">
+          @for (sub of item.subMenu; track sub.label) {
+          <li>
+            @if (sub.routerLink) {
+            <a [routerLink]="sub.routerLink" class="sidebar__sub-link" routerLinkActive="active-sub"
+              (click)="onMenuItemClick(sub)">
+              <span class="material-icons sidebar__sub-icon">{{ sub.icon || 'circle' }}</span>
+              <span>{{ sub.label }}</span>
+            </a>
+            }
+            @if (sub.href) {
+            <a [href]="sub.href" class="sidebar__sub-link" (click)="onMenuItemClick(sub, $event)">
+              <span class="material-icons sidebar__sub-icon">{{ sub.icon || 'circle' }}</span>
+              <span>{{ sub.label }}</span>
+            </a>
+            }
+          </li>
+          }
+        </ul>
+        }
+        } @else if (featureFlags.isDisabledForUser(item.featureKey)) {
+        <span
+          class="sidebar__link sidebar__link--disabled"
+          aria-disabled="true"
+          [title]="(item.tooltip || item.label) + ' — Coming soon'">
+          <span class="material-icons sidebar__icon">{{ item.icon || 'circle' }}</span>
+          @if (!appConfig.appConfiguration.collapsed) {
+          <span class="sidebar__label">{{ item.label }}</span>
+          @if (featureFlags.badgeLabel(item.featureKey); as badge) {
+          <span class="sidebar__badge sidebar__badge--soon">{{ badge }}</span>
+          }
+          }
+        </span>
+        } @else if (item.action) {
+        <button
+          class="sidebar__link"
+          [class.sidebar__link--primary]="item.key === 'new-chat'"
+          [class.active-item]="isMenuItemActive(item)"
+          (click)="onMenuItemClick(item)"
+          [title]="item.tooltip ?? ''">
+          <span class="material-icons sidebar__icon">{{ item.icon || 'circle' }}</span>
+          @if (!appConfig.appConfiguration.collapsed) {
+          <span class="sidebar__label">{{ item.label }}</span>
+          }
+        </button>
+        } @else if (item.routerLink && !item.isHide) {
+        <a
+          [routerLink]="item.routerLink"
+          class="sidebar__link"
+          [class.active-item]="isMenuItemActive(item)"
+          (click)="onMenuItemClick(item)"
+          [title]="item.tooltip ?? ''">
+          <span class="material-icons sidebar__icon">{{ item.icon || 'circle' }}</span>
+          @if (!appConfig.appConfiguration.collapsed) {
+          <span class="sidebar__label">{{ item.label }}</span>
+          @if (featureFlags.badgeLabel(item.featureKey); as badge) {
+          <span class="sidebar__badge sidebar__badge--preview">{{ badge }}</span>
+          }
+          }
+        </a>
+        } @else if (item.href) {
+        <a
+          [href]="item.href"
+          class="sidebar__link"
+          [class.active-item]="isMenuItemActive(item)"
+          (click)="onMenuItemClick(item, $event)"
+          [title]="item.tooltip ?? ''">
+          <span class="material-icons sidebar__icon">{{ item.icon || 'circle' }}</span>
+          @if (!appConfig.appConfiguration.collapsed) {
+          <span class="sidebar__label">{{ item.label }}</span>
+          }
+        </a>
+        }
+      </li>
+      }
+      }
+    </ul>
+  </nav>
+
+  <!-- ── Chat Sessions / Analysis History ─────────────────────────────── -->
+
+  @if (isAuthenticated() && !appConfig.appConfiguration.collapsed) {
+  <div class="sidebar__chat-section">
+    <div class="sidebar__chat-header">
+      <h3 class="sidebar__chat-title">Chat History</h3>
+      <button class="sidebar__chat-new" (click)="createNewSession()" title="New chat" aria-label="New chat">
+        <span class="material-icons">add</span>
+      </button>
+    </div>
+
+    @if (chatSessions().length === 0) {
+    <div class="sidebar__chat-empty">
+      <span class="material-icons">chat_bubble_outline</span>
+      <p>No chat history</p>
+    </div>
+    } @else {
+    <ul class="sidebar__chat-list list-unstyled mb-0">
+      @for (session of chatSessions(); track session.id) {
+      <li class="sidebar__chat-item"
+          [class.active]="chatService.selectedSessionId() === session.id">
+
+        @if (isRenamingSession() === session.id) {
+        <!-- ── Rename input ── -->
+        <div class="sidebar__chat-rename">
+          <input type="text" class="sidebar__chat-rename-input"
+            [ngModel]="renamingTitle"
+            (ngModelChange)="renamingTitle = $event"
+            (keyup.enter)="saveRename(session.id)"
+            (keyup.escape)="cancelRename()"
+            autofocus>
+          <button class="sidebar__chat-rename-btn" (click)="saveRename(session.id)" title="Save" aria-label="Save">
+            <span class="material-icons">check</span>
+          </button>
+        </div>
+        } @else {
+        <!-- ── Session row ── -->
+        <button class="sidebar__chat-link" (click)="selectSession(session.id)" [title]="session.title">
+          <span class="sidebar__session-dot" [class]="matchScoreClass(session.matchScore)"></span>
+          <span class="sidebar__chat-name">{{ session.title }}</span>
+          @if (session.matchScore != null) {
+          <span class="sidebar__chat-score" [class.sidebar__chat-score--high]="session.matchScore >= 70">
+            {{ session.matchScore }}%
+          </span>
+          }
+        </button>
+        <div class="sidebar__chat-actions">
+          <button class="sidebar__chat-action"
+            (click)="startRenaming(session.id, session.title, $event)"
+            title="Rename" aria-label="Rename">
+            <span class="material-icons">edit</span>
+          </button>
+          <button class="sidebar__chat-action sidebar__chat-action--delete"
+            (click)="deleteSession(session.id, $event)"
+            title="Delete" aria-label="Delete">
+            <span class="material-icons">delete</span>
+          </button>
+        </div>
+        }
+
+      </li>
+      }
+    </ul>
+    }
+  </div>
+  }
+
+  <div class="sidebar__footer">
+
+    @if (navPlacement() === 'sidebar') {
+
+    <!-- ── Profile card (authenticated) ──────────────────────────────────── -->
+    @if (isAuthenticated()) {
+    <div class="sidebar__profile-card" (click)="$event.stopPropagation()">
+
+      <button class="sidebar__profile-trigger"
+        [class.sidebar__profile-trigger--collapsed]="appConfig.appConfiguration.collapsed"
+        (click)="toggleProfileDropdown($event)"
+        [attr.aria-expanded]="showProfileDropdown()"
+        aria-haspopup="menu"
+        [title]="displayName()">
+
+        @if (avatarSrc() && !avatarImgError()) {
+        <img [src]="avatarSrc()!"
+             [alt]="displayName()"
+             class="sidebar__profile-avatar"
+             referrerpolicy="no-referrer"
+             (error)="avatarImgError.set(true)" />
+        } @else {
+        <span class="sidebar__profile-initials">{{ initials() }}</span>
+        }
+
+        @if (!appConfig.appConfiguration.collapsed) {
+        <div class="sidebar__profile-info">
+          <span class="sidebar__profile-name">{{ displayName() }}</span>
+          <span class="sidebar__profile-email">{{ userEmail() }}</span>
+        </div>
+        <span class="material-icons sidebar__profile-chevron">
+          {{ showProfileDropdown() ? 'expand_less' : 'expand_more' }}
+        </span>
+        }
+      </button>
+
+      @if (showProfileDropdown()) {
+      <div class="sidebar__profile-dropdown" role="menu" @fadeUp>
+        <button class="sidebar__profile-dropdown-item" role="menuitem" (click)="goToProfile()">
+          <span class="material-icons">person</span>
+          <span>Profile</span>
+        </button>
+        <button class="sidebar__profile-dropdown-item" role="menuitem" (click)="goToSettings()">
+          <span class="material-icons">settings</span>
+          <span>Settings</span>
+        </button>
+        <div class="sidebar__profile-dropdown-divider"></div>
+        <button class="sidebar__profile-dropdown-item sidebar__profile-dropdown-item--danger"
+          role="menuitem" (click)="logout()">
+          <span class="material-icons">logout</span>
+          <span>Logout</span>
+        </button>
+      </div>
+      }
+    </div>
+    }
+
+    <!-- ── Subtle Pricing link in footer (hidden for guests; disabled "Soon" for users; Admin preview) -->
+    @if (!featureFlags.isHiddenForGuest('pricing')) {
+    @if (featureFlags.isDisabledForUser('pricing')) {
+    <span class="sidebar__link sidebar__link--footer sidebar__link--disabled" aria-disabled="true"
+      title="Sprint Pass pricing — Coming soon">
+      <span class="material-icons sidebar__icon">bolt</span>
+      @if (!appConfig.appConfiguration.collapsed) {
+      <span class="sidebar__label">Pricing</span>
+      <span class="sidebar__badge sidebar__badge--soon">Soon</span>
+      }
+    </span>
+    } @else {
+    <a routerLink="/pricing" class="sidebar__link sidebar__link--footer"
+      [class.active-item]="activeUrl().startsWith('/pricing')"
+      title="View Free and Pro Sprint Pass plans">
+      <span class="material-icons sidebar__icon">bolt</span>
+      @if (!appConfig.appConfiguration.collapsed) {
+      <span class="sidebar__label">Pricing</span>
+      @if (featureFlags.badgeLabel('pricing'); as badge) {
+      <span class="sidebar__badge sidebar__badge--preview">{{ badge }}</span>
+      }
+      }
+    </a>
+    }
+    }
+
+    <!-- ── Theme toggle + notifications ─────────────────────────────────── -->
+    <div class="sidebar__footer-row" [class.sidebar__footer-row--collapsed]="appConfig.appConfiguration.collapsed">
+      <button class="sidebar__link sidebar__link--footer" (click)="toggleTheme()"
+        [title]="themeService.isDark() ? 'Switch to Light Mode' : 'Switch to Dark Mode'"
+        aria-label="Toggle theme">
+        <span class="material-icons sidebar__icon">{{ themeService.isDark() ? 'light_mode' : 'dark_mode' }}</span>
+        @if (!appConfig.appConfiguration.collapsed) {
+        <span class="sidebar__label">{{ themeService.isDark() ? 'Light theme' : 'Dark theme' }}</span>
+        }
+      </button>
+      <app-notification-bell class="nb--left sidebar__bell"></app-notification-bell>
+    </div>
+
+    <!-- ── Login button (guests only) ────────────────────────────────────── -->
+    @if (!isAuthenticated()) {
+    <button class="sidebar__link sidebar__link--footer sidebar__link--primary w-100"
+      (click)="navigateToLogin()" title="Login" aria-label="Login">
+      <span class="material-icons sidebar__icon">login</span>
+      @if (!appConfig.appConfiguration.collapsed) {
+      <span class="sidebar__label">Login</span>
+      }
+    </button>
+    }
+
+    }
+
+  </div>
+</aside>
+
+<!-- ── Delete confirmation modal (rendered outside <aside> to escape stacking context) -->
+@if (confirmDeleteSession()) {
+<app-confirm-modal
+  title="Delete chat session?"
+  [message]="confirmDeleteMessage()"
+  confirmLabel="Delete"
+  cancelLabel="Keep it"
+  variant="danger"
+  (confirmed)="confirmSessionDelete()"
+  (cancelled)="cancelSessionDelete()">
+</app-confirm-modal>
+}

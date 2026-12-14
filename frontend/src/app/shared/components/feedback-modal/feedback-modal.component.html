@@ -1,0 +1,62 @@
+@if (visible) {
+<div class="feedback-backdrop" @fadeIn (click)="dismiss()">
+  <section class="feedback-modal" @slideUp (click)="$event.stopPropagation()" role="dialog" aria-modal="true" aria-labelledby="feedback-title">
+    <header class="feedback-modal__header">
+      <div class="feedback-modal__logo"><span class="material-icons" aria-hidden="true">auto_awesome</span></div>
+      <div class="feedback-modal__title-group">
+        <h2 class="feedback-modal__title" id="feedback-title">Help us improve your practice</h2>
+        <span class="feedback-modal__step-indicator">Your feedback stays tied to this session</span>
+      </div>
+      <button class="feedback-modal__close" type="button" (click)="dismiss()" aria-label="Close feedback"><span aria-hidden="true">×</span></button>
+    </header>
+
+    @if (isThankYou()) {
+    <div class="feedback-thankyou" @fadeIn>
+      <span class="feedback-thankyou__emoji" aria-hidden="true">🎉</span>
+      <h3>Thank you!</h3>
+      <p>Your feedback helps make PrepAI more useful.</p>
+    </div>
+    } @else {
+    <div class="feedback-modal__body">
+      <fieldset class="feedback-rating-group">
+        <legend>How accurately did we parse your resume?</legend>
+        <div class="feedback-stars" role="group" aria-label="Resume parsing accuracy rating">
+          @for (star of [1, 2, 3, 4, 5]; track star) {
+          <button type="button" class="feedback-star" [class.feedback-star--filled]="parsingAccuracyRating() >= star" (click)="setRating('parsingAccuracyRating', star)" [attr.aria-label]="star + ' out of 5'" [attr.aria-pressed]="parsingAccuracyRating() === star"><span class="material-icons" aria-hidden="true">{{ parsingAccuracyRating() >= star ? 'star' : 'star_border' }}</span></button>
+          }
+        </div>
+      </fieldset>
+
+      <fieldset class="feedback-rating-group">
+        <legend>How relevant were the generated questions?</legend>
+        <div class="feedback-stars" role="group" aria-label="Question relevance rating">
+          @for (star of [1, 2, 3, 4, 5]; track star) {
+          <button type="button" class="feedback-star" [class.feedback-star--filled]="questionRelevanceRating() >= star" (click)="setRating('questionRelevanceRating', star)" [attr.aria-label]="star + ' out of 5'" [attr.aria-pressed]="questionRelevanceRating() === star"><span class="material-icons" aria-hidden="true">{{ questionRelevanceRating() >= star ? 'star' : 'star_border' }}</span></button>
+          }
+        </div>
+      </fieldset>
+
+      <fieldset class="feedback-rating-group">
+        <legend>Was the split workbench easy to practice with?</legend>
+        <div class="feedback-stars" role="group" aria-label="Workbench usability rating">
+          @for (star of [1, 2, 3, 4, 5]; track star) {
+          <button type="button" class="feedback-star" [class.feedback-star--filled]="overallSatisfaction() >= star" (click)="setRating('overallSatisfaction', star)" [attr.aria-label]="star + ' out of 5'" [attr.aria-pressed]="overallSatisfaction() === star"><span class="material-icons" aria-hidden="true">{{ overallSatisfaction() >= star ? 'star' : 'star_border' }}</span></button>
+          }
+        </div>
+      </fieldset>
+
+      <label class="feedback-field"><span>Any feature suggestions or areas of friction?</span><textarea rows="3" maxlength="2000" placeholder="What felt difficult or could work better?" [ngModel]="frictionComments()" (ngModelChange)="frictionComments.set($event)"></textarea></label>
+      <label class="feedback-field"><span>What could the AI Co-Pilot do better?</span><textarea rows="3" maxlength="2000" placeholder="Tell us what would make the study assistant more helpful." [ngModel]="targetMissingFeatures()" (ngModelChange)="targetMissingFeatures.set($event)"></textarea></label>
+
+      @if (submitError()) { <p class="feedback-submit-error" role="alert">{{ submitError() }}</p> }
+    </div>
+    <footer class="feedback-modal__footer">
+      <button class="feedback-btn-skip" type="button" (click)="dismiss()">Skip for now</button>
+      <button class="feedback-btn-next" type="button" [disabled]="!parsingAccuracyRating() || !questionRelevanceRating() || !overallSatisfaction() || isSubmitting()" (click)="submit()">
+        @if (isSubmitting()) { Submitting… } @else { Submit Feedback <span class="material-icons" aria-hidden="true">arrow_forward</span> }
+      </button>
+    </footer>
+    }
+  </section>
+</div>
+}

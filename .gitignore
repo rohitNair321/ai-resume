@@ -1,0 +1,41 @@
+# Secrets and machine-local configuration
+**/appsettings.Development.json
+**/.env
+**/.env.local
+**/.env.*.local
+*.pem
+*.key
+
+# Build output and dependency caches
+**/bin/
+**/obj/
+**/node_modules/
+**/dist/
+**/.angular/
+**/.vs/
+**/__pycache__/
+**/*.pyc
+**/TestResults/
+.venv/
+venv/
+
+# User data and logs
+**/uploads/
+**/*.log
+.DS_Store
+Thumbs.db
+
+# IDE settings and locally installed agent/skill data
+**/.vscode/
+**/.idea/
+**/.agents/
+**/.codex/
+**/.claude/
+**/.gemini/
+**/.aider-desk/
+**/skills/
+skills-lock.json
+
+# Local personal resume sample
+frontend/src/assets/Rohit.Nair.pdf
+frontend/src/assets/data/profile.json

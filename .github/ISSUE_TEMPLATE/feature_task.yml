@@ -1,0 +1,58 @@
+name: Sprint Task / Feature
+description: Track a planned feature, UX polish, or engineering improvement for an upcoming sprint
+title: "[Sprint]: "
+labels: ["enhancement"]
+body:
+  - type: dropdown
+    id: sprint
+    attributes:
+      label: Target Sprint
+      options:
+        - Sprint 2 (Next)
+        - Sprint 3
+        - Post-Beta / Backlog
+    validations:
+      required: true
+
+  - type: dropdown
+    id: priority
+    attributes:
+      label: Priority
+      options:
+        - P0 — Critical / Blocker
+        - P1 — Launch Essential
+        - P2 — Polish / Nice to Have
+    validations:
+      required: true
+
+  - type: dropdown
+    id: layer
+    attributes:
+      label: Layer
+      options:
+        - Frontend (Angular 19)
+        - Backend (.NET 8 API)
+        - Full-Stack (Frontend + Backend)
+        - AI / Prompts / Provider Config
+        - DevOps / Render / CI
+    validations:
+      required: true
+
+  - type: textarea
+    id: goal
+    attributes:
+      label: Problem & User Value
+      placeholder: Describe what problem this solves for the user and why it matters.
+    validations:
+      required: true
+
+  - type: textarea
+    id: criteria
+    attributes:
+      label: Acceptance Criteria (Checklist)
+      placeholder: |
+        - [ ] Criterion 1
+        - [ ] Criterion 2
+        - [ ] Tested on Desktop & Mobile
+    validations:
+      required: true

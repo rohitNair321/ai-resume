@@ -1,0 +1,281 @@
+@if (visible) {
+<div class="am-backdrop" role="dialog" aria-modal="true" aria-label="Resume-grounded assessment"
+  (copy)="blockCopy($event)" (cut)="blockCopy($event)" (contextmenu)="blockCopy($event)">
+
+  <div class="am-shell" [class.am-shell--wide]="phase() === 'scorecard'">
+
+    <!-- ══════════════════════════════════════════════ PHASE 1: ACTIVE TEST ── -->
+    @if (phase() === 'active' && currentQuestion(); as q) {
+    <header class="am-header">
+      <div class="am-header__left">
+        <span class="am-pill am-pill--lock">
+          <span class="material-icons" aria-hidden="true">lock</span> Focused Mode
+        </span>
+        <span class="am-q-count">Question {{ currentIndex() + 1 }} of {{ questions.length }}</span>
+        @if (q.difficulty) {
+        <span class="am-diff" [class]="'am-diff--' + (q.difficulty || 'medium')">{{ q.difficulty }}</span>
+        }
+        <span class="am-type-tag">
+          {{ currentType() === 'multi' ? 'Select all that apply' : currentType() === 'text' ? 'Short written answer' : 'Single choice' }}
+        </span>
+      </div>
+
+      <div class="am-header__right">
+        <div class="am-timer" [class.am-timer--warn]="timeLeft() <= 15">
+          <span class="material-icons" aria-hidden="true">timer</span>
+          <span>{{ timeLeft() }}s</span>
+        </div>
+        <button type="button" class="am-close-icon-btn" (click)="requestEarlyExit()"
+          title="Close assessment session" aria-label="Close assessment session">
+          <span class="material-icons" aria-hidden="true">close</span>
+        </button>
+      </div>
+    </header>
+
+    <div class="am-progress-track">
+      <div class="am-progress-fill" [style.width.%]="progressPct()"></div>
+    </div>
+
+    @if (copyWarning()) {
+    <div class="am-notice am-notice--warn" role="status">
+      <span class="material-icons" aria-hidden="true">content_paste_off</span>
+      Copying questions is disabled during a focused assessment.
+    </div>
+    }
+
+    @if (tabSwitches() > 0) {
+    <div class="am-notice am-notice--info" role="status">
+      <span class="material-icons" aria-hidden="true">visibility</span>
+      Focus reminder: {{ tabSwitches() }} tab switch{{ tabSwitches() === 1 ? '' : 'es' }} recorded on this attempt.
+    </div>
+    }
+
+    @if (confirmExit()) {
+    <div class="am-confirm-bar" role="alertdialog">
+      <span>You are about to leave this assessment session. Your current progress won't be saved, and you can start a fresh session anytime.</span>
+      <div class="am-confirm-bar__actions">
+        <button type="button" class="am-btn am-btn--ghost" (click)="cancelEarlyExit()">Continue Assessment</button>
+        <button type="button" class="am-btn am-btn--danger" (click)="closeModal()">Close Session</button>
+      </div>
+    </div>
+    }
+
+    <div class="am-body am-no-select">
+      @if (q.targetSkill) {
+      <span class="am-skill-chip">{{ q.targetSkill }}</span>
+      }
+      <h2 class="am-question-text">{{ q.questionText || q.question }}</h2>
+
+      @if (currentType() === 'text') {
+      <div class="am-text-wrap">
+        <textarea class="am-textarea"
+          rows="6"
+          [ngModel]="currentTextAnswer()"
+          (ngModelChange)="updateTextAnswer($event)"
+          placeholder="Write a clear, structured production answer covering trade-offs and edge cases…"></textarea>
+        <span class="am-text-hint">Graded by AI against your resume criteria when you submit the assessment.</span>
+      </div>
+      } @else {
+      <div class="am-options" [attr.role]="currentType() === 'multi' ? 'group' : 'radiogroup'">
+        @for (opt of (q.options ?? []); track $index; let optIdx = $index) {
+        <button type="button" class="am-option"
+          [class.am-option--selected]="isOptionSelected(optIdx)"
+          (click)="toggleOption(optIdx)">
+          <span class="am-option__indicator" [class.am-option__indicator--check]="currentType() === 'multi'">
+            @if (isOptionSelected(optIdx)) {
+              <span class="material-icons" aria-hidden="true">{{ currentType() === 'multi' ? 'check_box' : 'radio_button_checked' }}</span>
+            } @else {
+              <span class="material-icons" aria-hidden="true">{{ currentType() === 'multi' ? 'check_box_outline_blank' : 'radio_button_unchecked' }}</span>
+            }
+          </span>
+          <span class="am-option__letter">{{ optionLetter(optIdx) }}</span>
+          <span class="am-option__text">{{ opt }}</span>
+        </button>
+        }
+      </div>
+      }
+    </div>
+
+    <footer class="am-footer">
+      <div class="am-timer-bar">
+        <div class="am-timer-bar__fill" [class.am-timer-bar__fill--warn]="timeLeft() <= 15" [style.width.%]="timerPct()"></div>
+      </div>
+      <div class="am-footer__row">
+        <span class="am-footer__hint">Results &amp; detailed analysis are revealed once all questions are submitted.</span>
+        <button type="button" class="am-btn am-btn--primary" (click)="nextQuestion()">
+          @if (isLastQuestion()) {
+            <span class="material-icons" aria-hidden="true">done_all</span> Submit Assessment
+          } @else {
+            {{ hasCurrentAnswer() ? 'Next Question' : 'Skip & Next' }}
+            <span class="material-icons" aria-hidden="true">arrow_forward</span>
+          }
+        </button>
+      </div>
+    </footer>
+    }
+
+    <!-- ══════════════════════════════════════════ PHASE 2: SUBMITTING ─────── -->
+    @if (phase() === 'submitting') {
+    <div class="am-submitting">
+      <div class="am-spinner"></div>
+      <h2>Assessment submitted!</h2>
+      <p>Grading your responses and preparing your per-question analysis…</p>
+    </div>
+    }
+
+    <!-- ════════════════════════════════ PHASE 3: TWO-COLUMN SPLIT SCORECARD ─ -->
+    @if (phase() === 'scorecard' && result(); as r) {
+    <header class="am-header am-header--scorecard">
+      <div class="am-header__left">
+        <span class="am-pill am-pill--done">
+          <span class="material-icons" aria-hidden="true">emoji_events</span> Assessment Complete
+        </span>
+        <span class="am-q-count">Detailed Attempt Breakdown</span>
+      </div>
+      <button type="button" class="am-btn am-btn--ghost" (click)="closeModal()">
+        <span class="material-icons" aria-hidden="true">close</span> Close
+      </button>
+    </header>
+
+    @if (submitError()) {
+    <div class="am-notice am-notice--warn">{{ submitError() }}</div>
+    }
+
+    <div class="am-split">
+      <!-- LEFT STICKY SUMMARY + QUESTION LIST -->
+      <aside class="am-split__left">
+        <div class="am-score-card">
+          <div class="am-ring-wrap">
+            <svg viewBox="0 0 100 100" class="am-ring">
+              <circle cx="50" cy="50" r="42" class="am-ring__bg" />
+              <circle cx="50" cy="50" r="42" class="am-ring__fill"
+                [class]="'am-ring__fill--' + scoreBand(r.percentage)"
+                [style.stroke-dasharray]="ringDash()"
+                transform="rotate(-90 50 50)" />
+            </svg>
+            <div class="am-ring__center">
+              <strong>{{ r.percentage }}%</strong>
+              <span>{{ r.avgScore }}/10</span>
+            </div>
+          </div>
+
+          <p class="am-score-msg">
+            @if (r.percentage >= 75) { Strong performance! You backed up your resume claims with solid production judgment. }
+            @else if (r.percentage >= 50) { Solid foundation — inspect the missed items on the right to sharpen weak spots. }
+            @else { Good diagnostic run — review each resume citation and key criteria on the right before your interview. }
+          </p>
+
+          <div class="am-stat-pills">
+            <span><span class="material-icons">check_circle</span>{{ r.correctCount }}/{{ r.totalQuestions }} passed</span>
+            <span><span class="material-icons">schedule</span>{{ formatDuration(r.durationSeconds) }}</span>
+            @if (r.tabSwitches > 0) {
+            <span class="am-stat-pill--warn"><span class="material-icons">visibility</span>{{ r.tabSwitches }} tab switch{{ r.tabSwitches === 1 ? '' : 'es' }}</span>
+            }
+          </div>
+        </div>
+
+        <div class="am-q-nav" role="tablist" aria-label="Questions in this attempt">
+          @for (ans of r.answers; track ans.questionIndex; let idx = $index) {
+          <button type="button" role="tab" class="am-q-nav-item"
+            [class.am-q-nav-item--active]="selectedReviewIndex() === idx"
+            (click)="selectedReviewIndex.set(idx)">
+            <span class="am-q-nav-dot" [class.am-q-nav-dot--ok]="ans.isCorrect" [class.am-q-nav-dot--mid]="!ans.isCorrect && ans.score >= 5">
+              <span class="material-icons" aria-hidden="true">{{ ans.isCorrect ? 'check' : 'close' }}</span>
+            </span>
+            <span class="am-q-nav-label">
+              <strong>Q{{ idx + 1 }}</strong>
+              <small>{{ ans.targetSkill || ans.questionType }}</small>
+            </span>
+            <span class="am-q-nav-score">{{ ans.score }}/10</span>
+          </button>
+          }
+        </div>
+      </aside>
+
+      <!-- RIGHT SCROLLABLE DETAIL PANE -->
+      <section class="am-split__right">
+        @if (selectedReviewItem(); as item) {
+        <div class="am-detail">
+          <div class="am-detail__head">
+            <span class="am-detail__num">Question {{ item.questionIndex + 1 }}</span>
+            @if (item.targetSkill) { <span class="am-skill-chip">{{ item.targetSkill }}</span> }
+            @if (item.difficulty) { <span class="am-diff" [class]="'am-diff--' + item.difficulty">{{ item.difficulty }}</span> }
+            <span class="am-detail__badge" [class.am-detail__badge--ok]="item.isCorrect">
+              {{ item.isCorrect ? 'Passed' : 'Needs Review' }} · {{ item.score }}/10
+            </span>
+          </div>
+
+          <h3 class="am-detail__q">{{ item.question }}</h3>
+
+          @if (item.sourceClaim) {
+          <blockquote class="am-claim">
+            <span class="material-icons" aria-hidden="true">format_quote</span>
+            <div>
+              <strong>Resume claim probed</strong>
+              <p>{{ item.sourceClaim }}</p>
+            </div>
+          </blockquote>
+          }
+
+          @if (item.options?.length) {
+          <div class="am-review-options">
+            @for (opt of item.options!; track $index; let oi = $index) {
+            <div class="am-review-opt"
+              [class.am-review-opt--correct]="item.correctOptionIndices?.includes(oi)"
+              [class.am-review-opt--wrong]="item.selectedOptionIndices?.includes(oi) && !item.correctOptionIndices?.includes(oi)">
+              <span class="am-option__letter">{{ optionLetter(oi) }}</span>
+              <span class="am-review-opt__text">{{ opt }}</span>
+              @if (item.correctOptionIndices?.includes(oi)) {
+              <span class="am-opt-tag am-opt-tag--ok">Correct</span>
+              }
+              @if (item.selectedOptionIndices?.includes(oi)) {
+              <span class="am-opt-tag am-opt-tag--you">Your pick</span>
+              }
+            </div>
+            }
+          </div>
+          } @else {
+          <div class="am-detail-box">
+            <h4>Your written response</h4>
+            <p>{{ item.textAnswer || item.answer || 'No response submitted.' }}</p>
+          </div>
+          }
+
+          <div class="am-detail-box am-detail-box--feedback">
+            <h4><span class="material-icons" aria-hidden="true">rate_review</span> Analysis</h4>
+            <p>{{ item.feedback }}</p>
+          </div>
+
+          @if (item.improvedAnswer && !item.options?.length) {
+          <div class="am-detail-box am-detail-box--model">
+            <h4><span class="material-icons" aria-hidden="true">auto_awesome</span> Model answer</h4>
+            <p>{{ item.improvedAnswer }}</p>
+          </div>
+          }
+
+          @if (item.improvements?.length) {
+          <div class="am-detail-box">
+            <h4><span class="material-icons" aria-hidden="true">lightbulb</span> How to strengthen it</h4>
+            <ul>
+              @for (imp of item.improvements!; track $index) { <li>{{ imp }}</li> }
+            </ul>
+          </div>
+          }
+
+          @if (item.evaluationCriteria?.length) {
+          <div class="am-detail-box">
+            <h4><span class="material-icons" aria-hidden="true">fact_check</span> Production evaluation criteria</h4>
+            <ul>
+              @for (c of item.evaluationCriteria!; track $index) { <li>{{ c }}</li> }
+            </ul>
+          </div>
+          }
+        </div>
+        }
+      </section>
+    </div>
+    }
+
+  </div>
+</div>
+}

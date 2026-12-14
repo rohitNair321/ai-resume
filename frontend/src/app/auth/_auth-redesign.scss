@@ -1,0 +1,90 @@
+:host .auth-shell {
+  min-height: 100dvh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: clamp(1.25rem, 5vw, 4rem);
+  background: var(--background);
+  color: var(--text-primary);
+  font-family: var(--font-ui);
+}
+
+:host .auth-panel--brand { display: none; }
+
+:host .auth-panel--form {
+  flex: 1 1 auto;
+  min-height: 100dvh;
+  width: 100%;
+  padding: 2rem 1rem;
+  background: transparent;
+  overflow-y: auto;
+}
+
+:host .auth-card {
+  width: 100%;
+  max-width: 460px;
+  padding: clamp(1.5rem, 4vw, 2.75rem);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-24, 24px);
+  background: var(--surface);
+  box-shadow: 0 18px 60px rgba(26, 21, 35, 0.07);
+}
+
+:host .auth-card::before {
+  content: 'PrepAI';
+  display: block;
+  margin-bottom: 2rem;
+  color: var(--primary);
+  font: 600 1.1rem var(--font-display);
+  letter-spacing: -0.02em;
+}
+
+:host .auth-card__header { margin-bottom: 1.5rem; }
+:host .auth-card__title {
+  font: 500 clamp(1.75rem, 4vw, 2.2rem)/1.12 var(--font-display);
+  letter-spacing: -0.035em;
+  color: var(--text-primary);
+}
+:host .auth-card__sub { color: var(--text-secondary); font: 400 0.95rem/1.55 var(--font-ui); }
+:host .auth-form { gap: 1rem; }
+:host .form-field label { font: 500 0.875rem var(--font-ui); color: var(--text-primary); }
+:host .form-field input {
+  min-height: 48px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-8, 8px);
+  background: var(--background);
+  color: var(--text-primary);
+  font: 400 0.95rem var(--font-ui);
+}
+:host .form-field input:focus-visible {
+  border-color: var(--primary);
+  outline: 2px solid var(--primary);
+  outline-offset: 1px;
+  box-shadow: 0 0 0 4px var(--primary-glow);
+}
+:host .btn-submit {
+  min-height: 48px;
+  border-radius: var(--radius-pill, 9999px);
+  background: var(--text-primary);
+  color: var(--background);
+  font: 600 0.95rem var(--font-ui);
+}
+:host .btn-google {
+  width: 100%;
+  min-height: 48px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill, 9999px);
+  background: var(--surface);
+  color: var(--text-primary);
+  font: 600 0.95rem var(--font-ui);
+  box-shadow: 0 4px 14px rgba(26, 21, 35, 0.05);
+}
+:host .auth-link { color: var(--primary); font-weight: 600; }
+:host .auth-footer { color: var(--text-secondary); }
+:host .auth-error { border-radius: var(--radius-8, 8px); }
+
+@media (max-width: 600px) {
+  :host .auth-shell { padding: 0.75rem; }
+  :host .auth-panel--form { min-height: calc(100dvh - 1.5rem); padding: 0.75rem 0; }
+  :host .auth-card { box-shadow: none; padding: 1.25rem; }
+}
