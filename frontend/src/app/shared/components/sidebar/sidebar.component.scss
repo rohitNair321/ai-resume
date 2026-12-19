@@ -19,9 +19,8 @@
 }
 
 .sidebar__menu {
-  flex: 1;
-  padding: 1rem 0.65rem;
-  overflow-y: auto;
+  flex: 0 0 auto;
+  padding: 0.9rem 0.65rem 0.75rem;
 }
 
 .sidebar__menu-list {
@@ -184,6 +183,8 @@
 }
 
 .sidebar__footer {
+  flex: 0 0 auto;
+  margin-top: auto;
   padding: 0.6rem;
   border-top: 1px solid var(--border-light);
 }
@@ -194,20 +195,24 @@
   background: var(--surface);
 }
 
-// ── Chat Sessions Section ───────────────────────────────────────────────
+// ── Recent Analyses History Section (Fixed visible window, smooth scroll, zero top-menu collision) ──
 
 .sidebar__chat-section {
-  padding: 0.75rem 0.65rem;
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 0.7rem 0.65rem 0.5rem;
   border-top: 1px solid var(--border-light);
-  max-height: 40%;
-  overflow-y: auto;
+  overflow: hidden;
 }
 
 .sidebar__chat-header {
+  flex: 0 0 auto;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin-bottom: 0.75rem;
+  margin-bottom: 0.55rem;
 }
 
 .sidebar__chat-title {
@@ -266,7 +271,20 @@
 .sidebar__chat-list {
   display: flex;
   flex-direction: column;
-  gap: 0.65rem;
+  gap: 0.3rem;
+  max-height: 196px; // Desktop: shows ~4–5 items, remaining scroll smoothly inside
+  overflow-y: auto;
+  padding-right: 2px;
+}
+
+.sidebar[data-mobile="true"] .sidebar__chat-list {
+  max-height: 126px; // Mobile drawer: shows max 3 items, remaining scroll smoothly
+}
+
+@media (max-width: 768px) {
+  .sidebar__chat-list {
+    max-height: 126px;
+  }
 }
 
 .sidebar__chat-item {

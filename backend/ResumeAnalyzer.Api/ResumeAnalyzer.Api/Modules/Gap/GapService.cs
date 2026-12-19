@@ -38,7 +38,9 @@ public class GapService
         string? resumeId, string? userId, string? chatSessionId,
         List<string> matchedSkills, List<string> missingSkills, string jobDescription)
     {
-        var prompt = $@"You are a senior technical recruiter with 10+ years screening candidates for software engineering roles.
+        var hasJd = !string.IsNullOrWhiteSpace(jobDescription);
+        var prompt = hasJd
+            ? $@"You are a senior technical recruiter with 10+ years screening candidates for software engineering roles.
 
 ## Context
 Candidate's matched skills (already has): {(matchedSkills.Count > 0 ? string.Join(", ", matchedSkills.Take(12)) : "none listed")}
@@ -77,7 +79,34 @@ Return ONLY valid JSON (no markdown fences, no explanation):
   ""readinessScore"": <integer 0-100>
 }}
 
-Limits: 2–6 blocking skills, 1–4 niceToHave skills maximum. Keep each reason under 12 words.";
+Limits: 2–6 blocking skills, 1–4 niceToHave skills maximum. Keep each reason under 12 words."
+            : $@"You are a senior engineering hiring manager reviewing a candidate's standalone resume (no specific job description provided).
+
+## Context
+Candidate's strongest skills: {(matchedSkills.Count > 0 ? string.Join(", ", matchedSkills.Take(12)) : "none listed")}
+Potential growth areas to strengthen: {(missingSkills.Count > 0 ? string.Join(", ", missingSkills.Take(12)) : "none listed")}
+
+## Task
+Prioritize the growth areas by how much they affect technical interview readiness for the candidate's core stack.
+
+## Classification rules
+- blocking: high-leverage skills frequently tested in interviews for this stack (priority: ""critical"", ""high"", or ""medium"")
+- niceToHave: helpful differentiators that boost senior positioning
+
+## Format
+Return ONLY valid JSON (no markdown fences, no explanation):
+{{
+  ""blocking"": [
+    {{ ""skill"": ""System Design"", ""reason"": ""Core interview round for mid-to-senior roles"", ""priority"": ""high"" }}
+  ],
+  ""niceToHave"": [
+    {{ ""skill"": ""OpenTelemetry"", ""reason"": ""Strong observability differentiator in production roles"" }}
+  ],
+  ""summary"": ""2–3 sentences: overall interview readiness, top skill to sharpen next, and suggested focus"",
+  ""readinessScore"": <integer 0-100>
+}}
+
+Limits: 2–5 blocking skills, 1–4 niceToHave skills maximum. Keep each reason under 12 words.";
 
         var blocking = new JsonArray();
         var niceToHave = new JsonArray();

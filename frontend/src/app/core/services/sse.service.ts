@@ -23,9 +23,20 @@ export class SseService {
         credentials: 'include',   // required when backend has credentials: true
         signal: controller.signal,
       })
-        .then(response => {
+        .then(async response => {
           if (!response.ok) {
-            throw new Error(`SSE failed: ${response.status} ${response.statusText}`);
+            let errMsg = `Request failed (${response.status})`;
+            try {
+              const errJson = await response.json();
+              if (typeof errJson?.message === 'string' && errJson.message.trim()) {
+                errMsg = errJson.message;
+              } else if (Array.isArray(errJson?.message) && errJson.message.length) {
+                errMsg = errJson.message.join('. ');
+              }
+            } catch { /* non-JSON error body */ }
+            const err: any = new Error(errMsg);
+            err.status = response.status;
+            throw err;
           }
 
           const reader = response.body?.getReader();

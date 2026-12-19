@@ -9,11 +9,13 @@ import {
   inject,
   signal,
 } from '@angular/core';
+import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, RouterModule } from '@angular/router';
 import { Subscription } from 'rxjs';
 import { trigger, transition, style, animate } from '@angular/animations';
 import { CommonApp } from 'src/app/core/services/common';
-import { AnalysisStateService } from 'src/app/core/services/analysis-state.service';
+import { ActiveAnalysisPayload, AnalysisStateService } from 'src/app/core/services/analysis-state.service';
+import { FeatureFlagsService } from 'src/app/core/services/feature-flags.service';
 import {
   AssessmentAttempt,
   GapAnalysisData,
@@ -31,6 +33,7 @@ import { AssessmentModalComponent } from 'src/app/shared/components/assessment-m
   standalone: true,
   imports: [
     CommonModule,
+    FormsModule,
     RouterModule,
     AtsBreakdownComponent,
     ResumeTailorComponent,
@@ -52,6 +55,7 @@ import { AssessmentModalComponent } from 'src/app/shared/components/assessment-m
 export class AnalysisReportComponent extends CommonApp implements OnInit, OnDestroy {
   private readonly activatedRoute = inject(ActivatedRoute);
   private readonly analysisState = inject(AnalysisStateService);
+  readonly featureFlags = inject(FeatureFlagsService);
 
   readonly isLoading = signal(false);
   readonly error = signal<string | null>(null);
@@ -69,14 +73,21 @@ export class AnalysisReportComponent extends CommonApp implements OnInit, OnDest
   readonly showAtsDetails = signal(false);
   readonly tailorTab = signal<'tailor' | 'cover-letter'>('tailor');
 
+  // On-demand JD attachment (upgrades a Resume-Only Audit in-place)
+  readonly draftJd = signal('');
+  readonly isMatchingJd = signal(false);
+  readonly matchJdError = signal<string | null>(null);
+
   // Assessment modal + attempts history
   readonly attempts = signal<AssessmentAttempt[]>([]);
   readonly modalVisible = signal(false);
   readonly viewingAttempt = signal<AssessmentAttempt | null>(null);
 
   private _paramSub: Subscription | null = null;
+  private _isPromotingGuestReport = false;
 
   readonly isAuthenticated = computed(() => this.authService.role() === 'USER');
+  readonly hasJobDescription = computed(() => this.jobDescription().trim().length > 0);
   readonly isHighMatch = computed(() => (this.jobMatch()?.matchScore ?? 0) >= 70);
 
   readonly questionFormatCounts = computed(() => {
@@ -126,17 +137,25 @@ export class AnalysisReportComponent extends CommonApp implements OnInit, OnDest
     const cached = this.analysisState.current();
     if (cached && (id === 'local' || cached.sessionId === id)) {
       this.sessionId.set(cached.sessionId);
-      this.title.set(this._deriveTitle(cached.jobDescription, cached.resumeData?.name, cached.fileName));
-      this.jobDescription.set(cached.jobDescription);
+      const jd = cached.jobDescription ?? '';
+      this.jobDescription.set(jd);
+      this.title.set(this._deriveTitle(jd, cached.jobMatch?.inferredRole || cached.resumeData?.name, cached.fileName));
       this.resumeData.set(cached.resumeData);
       this.jobMatch.set(cached.jobMatch);
       this.questions.set(cached.questions);
       this.questionSetId.set(cached.questionSetId);
       this.gapAnalysis.set(cached.gapAnalysis);
+      this.showAtsDetails.set(jd.trim().length === 0);
       if (cached.resumeData?.id && this.isAuthenticated()) {
         this._loadAttempts(cached.resumeData.id);
       } else {
         this.attempts.set([]);
+      }
+
+      // Point #7: Seamless Guest Sign-In -> Auto-persist guest analysis into a real ChatSession
+      // and unlock Tailor Bullets, Cover Letter & Sidebar History immediately!
+      if (id === 'local' && this.isAuthenticated() && !cached.sessionId && !this._isPromotingGuestReport) {
+        this._promoteGuestReportToSession(cached);
       }
       return;
     }
@@ -161,8 +180,10 @@ export class AnalysisReportComponent extends CommonApp implements OnInit, OnDest
           return;
         }
         this.sessionId.set(s.id ?? id);
-        this.title.set(s.title || this._deriveTitle(s.jobDescription, undefined, undefined));
-        this.jobDescription.set(s.jobDescription ?? '');
+        const jd = s.jobDescription ?? '';
+        this.title.set(s.title || this._deriveTitle(jd, undefined, undefined));
+        this.jobDescription.set(jd);
+        this.showAtsDetails.set(jd.trim().length === 0);
         this.resumeData.set(s.resumeId ? { id: s.resumeId, name: s.title } : null);
         this.jobMatch.set(s.matchScore != null ? {
           matchScore: s.matchScore,
@@ -194,6 +215,55 @@ export class AnalysisReportComponent extends CommonApp implements OnInit, OnDest
     });
   }
 
+  private _promoteGuestReportToSession(cached: ActiveAnalysisPayload): void {
+    this._isPromotingGuestReport = true;
+    const jd = cached.jobDescription ?? '';
+    const title = this._deriveTitle(jd, cached.jobMatch?.inferredRole || cached.resumeData?.name, cached.fileName);
+
+    this.aiChatService.chatService.createSession(title, jd || undefined).subscribe({
+      next: (res) => {
+        const newId: string | null = res?.data?.id ?? res?.id ?? null;
+        if (!newId) {
+          this._isPromotingGuestReport = false;
+          return;
+        }
+
+        const match = cached.jobMatch;
+        const matchScore = match?.matchScore;
+        const matchLevel = matchScore == null ? undefined : matchScore >= 70 ? 'High' : matchScore >= 45 ? 'Medium' : 'Low';
+        this.aiChatService.chatService.saveAnalysisResults(newId, {
+          resumeId: cached.resumeData?.id,
+          matchScore,
+          matchLevel,
+          matchedSkills: match?.matchedSkills,
+          missingSkills: match?.missingSkills,
+          questions: cached.questions,
+          summary: match?.summary,
+          gapAnalysisId: cached.gapAnalysis?.id,
+        }).subscribe({
+          next: () => {
+            this.sessionId.set(newId);
+            this.analysisState.setAnalysis({ ...cached, sessionId: newId });
+            this.aiChatService.chatService.selectSession(newId);
+            this.aiChatService.chatService.loadSessions().subscribe({ error: () => { /* non-fatal */ } });
+            this.router.navigate(['/analysis', newId], { replaceUrl: true });
+            this.alertService.showAlert(
+              'Analysis saved to your account — Tailor Bullets, Cover Letter & Assessment History are unlocked!',
+              'success',
+            );
+            this._isPromotingGuestReport = false;
+          },
+          error: () => {
+            this._isPromotingGuestReport = false;
+          },
+        });
+      },
+      error: () => {
+        this._isPromotingGuestReport = false;
+      },
+    });
+  }
+
   private _loadAttempts(resumeId: string): void {
     this.aiChatService.getAssessments(resumeId).subscribe({
       next: (list) => this.attempts.set(list ?? []),
@@ -219,6 +289,62 @@ export class AnalysisReportComponent extends CommonApp implements OnInit, OnDest
   onModalClosed(): void {
     this.modalVisible.set(false);
     this.viewingAttempt.set(null);
+  }
+
+  attachJobDescription(): void {
+    const rid = this.resumeData()?.id;
+    const jd = this.draftJd().trim();
+    if (!rid || jd.length < 15 || this.isMatchingJd()) return;
+
+    this.isMatchingJd.set(true);
+    this.matchJdError.set(null);
+
+    this.aiChatService.matchExistingResumeToJd({
+      resumeId: rid,
+      jobDescription: jd,
+      chatSessionId: this.sessionId(),
+    }).subscribe({
+      next: (res) => {
+        const match = res?.jobMatch ?? null;
+        const gap = res?.gapAnalysis ?? null;
+        const nextTitle = this._deriveTitle(jd, this.resumeData()?.name, undefined);
+
+        this.jobDescription.set(jd);
+        if (match) this.jobMatch.set(match);
+        if (gap) this.gapAnalysis.set(gap);
+        this.title.set(nextTitle);
+        this.draftJd.set('');
+        this.isMatchingJd.set(false);
+
+        // Keep sessionStorage & sidebar in sync so refresh preserves the newly matched JD.
+        const current = this.analysisState.current();
+        this.analysisState.setAnalysis({
+          sessionId: this.sessionId(),
+          fileName: current?.fileName ?? '',
+          jobDescription: jd,
+          resumeData: this.resumeData(),
+          jobMatch: this.jobMatch(),
+          questions: this.questions(),
+          questionSetId: this.questionSetId(),
+          gapAnalysis: this.gapAnalysis(),
+          roadmapData: current?.roadmapData ?? null,
+        });
+
+        const sid = this.sessionId();
+        if (sid && this.isAuthenticated()) {
+          this.aiChatService.chatService.chatSessions.update(list =>
+            list.map(s => s.id === sid
+              ? { ...s, title: nextTitle, matchScore: match?.matchScore ?? s.matchScore, gapAnalysisId: gap?.id ?? s.gapAnalysisId }
+              : s)
+          );
+        }
+        this.alertService.showAlert('Job description scored — Role Fit & Tailoring unlocked!', 'success');
+      },
+      error: (err) => {
+        this.isMatchingJd.set(false);
+        this.matchJdError.set(err?.error?.message || 'Could not score against this job description. Please try again.');
+      },
+    });
   }
 
   launchInterview(mode: 'technical' | 'coding'): void {

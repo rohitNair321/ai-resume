@@ -11,9 +11,11 @@ import {
   PipelineStreamEvent,
   PrepRoadmapData,
   ResumeData,
+  SavedResumeSummary,
 } from 'src/app/core/services/chat-api.service';
 import { CommonApp } from 'src/app/core/services/common';
 import { AnalysisStateService } from 'src/app/core/services/analysis-state.service';
+import { FeatureFlagsService } from 'src/app/core/services/feature-flags.service';
 import { ChatSession } from 'src/app/core/services/chat.service';
 import { ConfirmModalComponent } from 'src/app/shared/components/confirm-modal/confirm-modal.component';
 
@@ -62,6 +64,7 @@ export class HomeComponent extends CommonApp implements OnInit, OnDestroy {
   @ViewChild('fileInput') resumeInputRef: ElementRef<HTMLInputElement> | undefined;
 
   private readonly analysisState = inject(AnalysisStateService);
+  readonly featureFlags = inject(FeatureFlagsService);
 
   readonly selectedFile = signal<File | null>(null);
   readonly inputText = signal<string>('');
@@ -87,19 +90,40 @@ export class HomeComponent extends CommonApp implements OnInit, OnDestroy {
   private _resetSub: Subscription | null = null;
   private _demoTimer: ReturnType<typeof setInterval> | null = null;
 
+  readonly maxSavedResumes = 3;
+  readonly savedResumes = signal<SavedResumeSummary[]>([]);
+  readonly selectedSavedResumeId = signal<string | null>(null);
+  readonly showResumeLimitModal = signal(false);
+  readonly confirmDeleteResume = signal<SavedResumeSummary | null>(null);
+  readonly confirmDeleteResumeMessage = computed(() => {
+    const r = this.confirmDeleteResume();
+    return r
+      ? `"${r.fileName || r.name || 'This resume'}" will be permanently removed from your saved resumes so you can upload a new one.`
+      : '';
+  });
+
   readonly isAuthenticated = computed(() => this.authService.role() === 'USER');
+  readonly hasReachedResumeLimit = computed(
+    () => this.isAuthenticated() && this.savedResumes().length >= this.maxSavedResumes
+  );
+  readonly selectedSavedResume = computed(() =>
+    this.savedResumes().find(r => r.id === this.selectedSavedResumeId()) ?? null
+  );
   readonly recentSessions = computed<ChatSession[]>(() =>
     this.aiChatService.chatService.chatSessions()
       .filter(s => s.matchScore != null || !!s.resumeId)
       .slice(0, 4)
   );
 
+  readonly hasJd = computed(() => this.inputText().trim().length > 0);
+
   readonly targetRole = computed(() => {
     const firstLine = this.lastJobDescription().split(/\r?\n/).map(line => line.trim()).find(Boolean);
-    return firstLine ? (firstLine.length > 58 ? `${firstLine.slice(0, 55)}…` : firstLine) : 'Target role';
+    if (firstLine) return firstLine.length > 58 ? `${firstLine.slice(0, 55)}…` : firstLine;
+    return this.jobMatch()?.inferredRole || 'Resume-Only Audit';
   });
 
-  readonly analysisSteps = signal<AnalysisStep[]>(this._freshSteps());
+  readonly analysisSteps = signal<AnalysisStep[]>(this._freshSteps(true));
 
   readonly activeStage = computed(() =>
     this.analysisSteps().find(s => s.status === 'active')
@@ -123,7 +147,7 @@ export class HomeComponent extends CommonApp implements OnInit, OnDestroy {
   });
 
   readonly canSubmit = computed(
-    () => !!this.selectedFile() && !!this.inputText().trim() && !this.isLoading()
+    () => (!!this.selectedFile() || !!this.selectedSavedResumeId()) && !this.isLoading()
   );
 
   // confirm modal
@@ -183,6 +207,16 @@ export class HomeComponent extends CommonApp implements OnInit, OnDestroy {
       this._resetState();
       this.aiChatService.chatService.deselectSession();
     });
+    if (this.isAuthenticated()) {
+      this._loadSavedResumes();
+    }
+  }
+
+  private _loadSavedResumes(): void {
+    this.aiChatService.listSavedResumes().subscribe({
+      next: (list) => this.savedResumes.set(list ?? []),
+      error: () => { /* non-fatal */ },
+    });
   }
 
   ngOnDestroy(): void {
@@ -194,6 +228,10 @@ export class HomeComponent extends CommonApp implements OnInit, OnDestroy {
   // ── File upload handlers ────────────────────────────────────────────────────
 
   triggerFileInput(): void {
+    if (this.hasReachedResumeLimit()) {
+      this.showResumeLimitModal.set(true);
+      return;
+    }
     this.resumeInputRef?.nativeElement.click();
   }
 
@@ -215,6 +253,10 @@ export class HomeComponent extends CommonApp implements OnInit, OnDestroy {
   onDrop(event: DragEvent): void {
     event.preventDefault();
     this.isDragOver.set(false);
+    if (this.hasReachedResumeLimit()) {
+      this.showResumeLimitModal.set(true);
+      return;
+    }
     const file = event.dataTransfer?.files?.[0] ?? null;
     this._handleFile(file);
   }
@@ -223,8 +265,54 @@ export class HomeComponent extends CommonApp implements OnInit, OnDestroy {
     this.selectedFile.set(null);
   }
 
+  selectSavedResume(resume: SavedResumeSummary): void {
+    if (this.selectedSavedResumeId() === resume.id) {
+      this.selectedSavedResumeId.set(null);
+      return;
+    }
+    this.selectedFile.set(null);
+    this.selectedSavedResumeId.set(resume.id);
+    this.errorMessage.set(null);
+  }
+
+  requestDeleteSavedResume(resume: SavedResumeSummary, event: Event): void {
+    event.stopPropagation();
+    this.confirmDeleteResume.set(resume);
+  }
+
+  confirmSavedResumeDelete(): void {
+    const target = this.confirmDeleteResume();
+    if (!target) return;
+    this.confirmDeleteResume.set(null);
+
+    this.aiChatService.deleteSavedResume(target.id).subscribe({
+      next: () => {
+        this.savedResumes.update(list => list.filter(r => r.id !== target.id));
+        if (this.selectedSavedResumeId() === target.id) {
+          this.selectedSavedResumeId.set(null);
+        }
+        this.alertService.showAlert('Saved resume removed.', 'success');
+      },
+      error: () => {
+        this.alertService.showAlert('Could not delete that resume. Please try again.', 'error');
+      },
+    });
+  }
+
+  cancelSavedResumeDelete(): void {
+    this.confirmDeleteResume.set(null);
+  }
+
+  closeResumeLimitModal(): void {
+    this.showResumeLimitModal.set(false);
+  }
+
   private _handleFile(file: File | null): void {
     if (!file) return;
+    if (this.hasReachedResumeLimit()) {
+      this.showResumeLimitModal.set(true);
+      return;
+    }
     const isPdf = file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf');
     if (!isPdf) {
       this.errorMessage.set('Please upload a PDF resume (max 5 MB).');
@@ -235,6 +323,7 @@ export class HomeComponent extends CommonApp implements OnInit, OnDestroy {
       return;
     }
     this.errorMessage.set(null);
+    this.selectedSavedResumeId.set(null);
     this.selectedFile.set(file);
   }
 
@@ -281,32 +370,48 @@ export class HomeComponent extends CommonApp implements OnInit, OnDestroy {
 
   runAnalysis(): void {
     const file = this.selectedFile();
+    const saved = this.selectedSavedResume();
     const jd = this.inputText().trim();
-    if (!file || !jd || this.isLoading()) return;
+    if ((!file && !saved) || this.isLoading()) return;
 
-    this._resetState();
+    const hasJd = jd.length > 0;
+    const displayFileName = file?.name || saved?.fileName || saved?.name || 'Saved Resume';
+    this._resetState(hasJd);
     this.lastJobDescription.set(jd);
-    this.activeFileName.set(file.name);
+    this.activeFileName.set(displayFileName);
     this.isLoading.set(true);
     this._startElapsedTimer();
     this._setStepStatus('resume', 'active');
-    this._appendPipelineLog('Resume uploaded. Starting secure PDF parsing.');
+    this._appendPipelineLog(saved
+      ? `Using saved resume "${displayFileName}" — skipping PDF upload.`
+      : (hasJd
+          ? 'Resume uploaded. Starting secure PDF parsing.'
+          : 'Resume uploaded. Starting standalone Resume-Only Audit.'));
 
     if (this.isAuthenticated()) {
-      this._createChatSessionForAnalysis(jd);
+      this._createChatSessionForAnalysis(jd, displayFileName);
     }
 
     this.inputText.set('');
     this.selectedFile.set(null);
+    this.selectedSavedResumeId.set(null);
 
-    this.aiChatService.streamCareerPipelineWithFile(file, jd).subscribe({
+    const stream$ = saved
+      ? this.aiChatService.streamCareerPipelineWithSavedResume(saved.id, jd)
+      : this.aiChatService.streamCareerPipelineWithFile(file!, jd);
+
+    stream$.subscribe({
       next: (event) => this._handleStreamEvent(event),
       error: (err) => {
         console.error('[Pipeline] stream error', err);
-        this.errorMessage.set(err?.message || 'Something went wrong while analyzing your resume. Please try again.');
+        const msg = err?.message || 'Something went wrong while analyzing your resume. Please try again.';
+        if (msg.toLowerCase().includes('up to 3 saved resumes') || msg.toLowerCase().includes('maximum')) {
+          this.showResumeLimitModal.set(true);
+        } else {
+          this.errorMessage.set(msg);
+        }
         this._appendPipelineLog('The analysis stream disconnected. Please try again.', 'error');
-        this._stopElapsedTimer();
-        this.isLoading.set(false);
+        this._recoverAfterPipelineFailure();
       },
     });
   }
@@ -333,10 +438,9 @@ export class HomeComponent extends CommonApp implements OnInit, OnDestroy {
     }
 
     if (eventName === 'error' || stepType === 'error') {
-      this._stopElapsedTimer();
       this.errorMessage.set(event.message ?? 'Analysis failed. Please try again.');
       this._appendPipelineLog(event.message ?? 'Pipeline failed.', 'error');
-      this.isLoading.set(false);
+      this._recoverAfterPipelineFailure();
       return;
     }
 
@@ -351,23 +455,27 @@ export class HomeComponent extends CommonApp implements OnInit, OnDestroy {
           this._setStepStatus('jobMatch', 'active');
           this._appendPipelineLog(`Resume parsed — ${event.data?.skillCount ?? event.data?.skills?.length ?? 0} skills identified.`);
         } else if (event.status === 'failed') {
-          this._stopElapsedTimer();
           this._setStepStatus('resume', 'failed');
           this.errorMessage.set(event.message ?? 'Resume parsing failed.');
           this._appendPipelineLog(event.message ?? 'Resume parsing failed.', 'error');
-          this.isLoading.set(false);
+          this._recoverAfterPipelineFailure();
         }
         break;
 
       case 'jobMatch':
         if (event.status === 'started') {
           this._setStepStatus('jobMatch', 'active');
-          this._appendPipelineLog('Scoring resume skills against the target job description.');
+          this._appendPipelineLog(this.lastJobDescription().trim()
+            ? 'Scoring resume skills against the target job description.'
+            : 'Auditing resume strength and inferring primary target role.');
         } else if (event.status === 'completed') {
-          this.jobMatch.set(this._normalizeJobMatch(event.data));
+          const normalized = this._normalizeJobMatch(event.data);
+          this.jobMatch.set(normalized);
           this._setStepStatus('jobMatch', 'done');
           this._setStepStatus('questions', 'active');
-          this._appendPipelineLog(`Role fit calculated — ${event.data?.matchScore ?? 0}% match.`);
+          this._appendPipelineLog(normalized?.method === 'resume_audit'
+            ? `Resume audit complete — ${normalized.matchScore}% strength${normalized.inferredRole ? ` (${normalized.inferredRole})` : ''}.`
+            : `Role fit calculated — ${event.data?.matchScore ?? 0}% match.`);
         } else if (event.status === 'failed') {
           this._setStepStatus('jobMatch', 'failed');
           this._setStepStatus('questions', 'active');
@@ -444,9 +552,11 @@ export class HomeComponent extends CommonApp implements OnInit, OnDestroy {
       return;
     }
 
-    const title = this.targetRole() !== 'Target role'
+    const title = this.lastJobDescription().trim()
       ? this.targetRole()
-      : (this.resumeData()?.name || this.activeFileName() || 'Resume Analysis');
+      : (match?.inferredRole
+          ? `Resume Audit — ${match.inferredRole}`
+          : `Resume Audit — ${this._cleanFileTitle(this.activeFileName())}`);
 
     const results: any = {
       title,
@@ -510,14 +620,34 @@ export class HomeComponent extends CommonApp implements OnInit, OnDestroy {
 
   // ── Helpers ─────────────────────────────────────────────────────────────────
 
-  private _freshSteps(): AnalysisStep[] {
+  private _freshSteps(hasJd: boolean = true): AnalysisStep[] {
     return [
-      { key: 'resume',    label: 'Parse Resume',       activeDetail: 'Extracting skills, projects, and experience from your PDF…', icon: 'description',   status: 'pending' },
-      { key: 'jobMatch',  label: 'Score Role Fit',     activeDetail: 'Comparing your profile against the target job description…', icon: 'manage_search', status: 'pending' },
-      { key: 'questions', label: 'Craft Assessment',   activeDetail: 'Generating resume-grounded questions with randomized options…', icon: 'psychology', status: 'pending' },
-      { key: 'gap',       label: 'Analyze Skill Gaps', activeDetail: 'Identifying blocking vs. nice-to-have skills & readiness…',  icon: 'analytics',     status: 'pending' },
-      { key: 'done',      label: 'Prepare Report',     activeDetail: 'Saving your analysis and opening your dedicated report…',     icon: 'rocket_launch', status: 'pending' },
+      { key: 'resume',    label: 'Parse Resume',
+        activeDetail: 'Extracting skills, projects, and experience from your PDF…',
+        icon: 'description',   status: 'pending' },
+      { key: 'jobMatch',  label: hasJd ? 'Score Role Fit' : 'Audit Resume Strength',
+        activeDetail: hasJd
+          ? 'Comparing your profile against the target job description…'
+          : 'Inferring your target role and scoring standalone resume strength…',
+        icon: 'manage_search', status: 'pending' },
+      { key: 'questions', label: 'Craft Assessment',
+        activeDetail: 'Generating resume-grounded questions with randomized options…',
+        icon: 'psychology',    status: 'pending' },
+      { key: 'gap',       label: hasJd ? 'Analyze Skill Gaps' : 'Identify Growth Gaps',
+        activeDetail: hasJd
+          ? 'Identifying blocking vs. nice-to-have skills & readiness…'
+          : 'Prioritizing high-impact skills to sharpen for interviews…',
+        icon: 'analytics',     status: 'pending' },
+      { key: 'done',      label: 'Prepare Report',
+        activeDetail: 'Saving your analysis and opening your dedicated report…',
+        icon: 'rocket_launch', status: 'pending' },
     ];
+  }
+
+  private _cleanFileTitle(fileName?: string): string {
+    const stripped = (fileName ?? '').replace(/\.pdf$/i, '').replace(/[_-]+/g, ' ').trim();
+    if (!stripped) return 'Resume';
+    return stripped.length > 36 ? `${stripped.slice(0, 33)}…` : stripped;
   }
 
   private _startElapsedTimer(): void {
@@ -530,6 +660,34 @@ export class HomeComponent extends CommonApp implements OnInit, OnDestroy {
     if (this._elapsedTimer) {
       clearInterval(this._elapsedTimer);
       this._elapsedTimer = null;
+    }
+  }
+
+  /**
+   * Restores the user's pasted JD (so they don't have to re-paste it after uploading
+   * a wrong PDF) and removes any empty placeholder ChatSession created before Step 1 failed.
+   */
+  private _recoverAfterPipelineFailure(): void {
+    this._stopElapsedTimer();
+    this.isLoading.set(false);
+
+    const priorJd = this.lastJobDescription();
+    if (priorJd && !this.inputText().trim()) {
+      this.inputText.set(priorJd);
+    }
+
+    const orphanId = this.currentChatSessionId();
+    if (orphanId && this.isAuthenticated() && !this.resumeData()?.id) {
+      this.currentChatSessionId.set(null);
+      this.aiChatService.chatService.deleteSession(orphanId).subscribe({
+        next: () => {
+          this.aiChatService.chatService.chatSessions.update(list => list.filter(s => s.id !== orphanId));
+          if (this.aiChatService.chatService.selectedSessionId() === orphanId) {
+            this.aiChatService.chatService.deselectSession();
+          }
+        },
+        error: () => { /* non-fatal cleanup */ },
+      });
     }
   }
 
@@ -549,9 +707,11 @@ export class HomeComponent extends CommonApp implements OnInit, OnDestroy {
     this.pipelineLogs.update(entries => [...entries, entry].slice(-80));
   }
 
-  private _createChatSessionForAnalysis(jobDescription: string): void {
-    const firstLine = jobDescription.split(/\r?\n/).map(l => l.trim()).find(Boolean) || 'Resume Analysis';
-    const title = firstLine.length > 52 ? `${firstLine.slice(0, 49)}…` : firstLine;
+  private _createChatSessionForAnalysis(jobDescription: string, fileName?: string): void {
+    const firstLine = jobDescription.split(/\r?\n/).map(l => l.trim()).find(Boolean);
+    const title = firstLine
+      ? (firstLine.length > 52 ? `${firstLine.slice(0, 49)}…` : firstLine)
+      : `Resume Audit — ${this._cleanFileTitle(fileName)}`;
     this.aiChatService.chatService.createSession(title, jobDescription).subscribe({
       next: (res) => {
         const session = res?.data;
@@ -629,14 +789,17 @@ export class HomeComponent extends CommonApp implements OnInit, OnDestroy {
         matchScore: Math.min(100, Math.max(0, Number(raw.matchScore ?? 0))),
         matchedSkills: Array.isArray(raw.matchedSkills) ? raw.matchedSkills.filter((s: any) => typeof s === 'string') : [],
         missingSkills: Array.isArray(raw.missingSkills) ? raw.missingSkills.filter((s: any) => typeof s === 'string') : [],
+        niceToHaveSkills: Array.isArray(raw.niceToHaveSkills) ? raw.niceToHaveSkills.filter((s: any) => typeof s === 'string') : [],
         summary: String(raw.summary ?? '').trim(),
+        method: typeof raw.method === 'string' ? raw.method : undefined,
+        inferredRole: typeof raw.inferredRole === 'string' && raw.inferredRole.trim() ? raw.inferredRole.trim() : undefined,
       };
     } catch {
       return null;
     }
   }
 
-  private _resetState(): void {
+  private _resetState(hasJd: boolean = true): void {
     this._stopElapsedTimer();
     this.resumeData.set(null);
     this.questions.set([]);
@@ -650,6 +813,6 @@ export class HomeComponent extends CommonApp implements OnInit, OnDestroy {
     this.activeFileName.set('');
     this.pipelineLogs.set([]);
     this.elapsedSeconds.set(0);
-    this.analysisSteps.set(this._freshSteps());
+    this.analysisSteps.set(this._freshSteps(hasJd));
   }
 }

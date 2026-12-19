@@ -396,3 +396,72 @@
   strong { display: block; font-size: 0.9rem; color: var(--text-primary); margin-bottom: 0.15rem; }
   p { margin: 0; font-size: 0.82rem; color: var(--text-secondary); line-height: 1.45; }
 }
+
+.ar-mode-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  margin-bottom: 0.5rem;
+  padding: 0.28rem 0.7rem;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--primary) 30%, var(--border));
+  background: color-mix(in srgb, var(--primary) 9%, var(--surface));
+  color: var(--primary);
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+
+  .material-icons { font-size: 0.95rem; }
+}
+
+.ar-add-jd {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.ar-add-jd__input {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 0.85rem 1rem;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--surface-alt);
+  color: var(--text-primary);
+  font: 400 0.88rem/1.55 var(--font-ui);
+  resize: vertical;
+  transition: border-color 150ms ease, box-shadow 150ms ease;
+
+  &:focus {
+    outline: none;
+    border-color: var(--primary);
+    box-shadow: 0 0 0 3px var(--primary-glow);
+  }
+}
+
+.ar-add-jd__error {
+  margin: 0;
+  font-size: 0.82rem;
+  color: var(--error, #dc2626);
+}
+
+.ar-add-jd__actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+
+.ar-add-jd__hint {
+  font-size: 0.8rem;
+  color: var(--text-muted);
+}
+
+.ar-spin {
+  animation: arSpin 0.9s linear infinite;
+}
+
+@keyframes arSpin {
+  to { transform: rotate(360deg); }
+}

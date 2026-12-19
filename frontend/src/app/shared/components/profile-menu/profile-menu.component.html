@@ -32,10 +32,6 @@
   <!-- ── Dropdown: opens downward ─────────────────────────────────────────── -->
   @if (showDropdown()) {
   <div class="profile-card__dropdown" role="menu" @fadeDown>
-    <button class="profile-card__item" role="menuitem" (click)="goToProfile()">
-      <span class="material-icons">person</span>
-      <span>Profile</span>
-    </button>
     <button class="profile-card__item" role="menuitem" (click)="goToSettings()">
       <span class="material-icons">settings</span>
       <span>Settings</span>

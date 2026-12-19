@@ -126,8 +126,72 @@ public class ChatSessionService
         var session = await _db.ChatSessions.FirstOrDefaultAsync(c => c.Id == sessionId);
         if (session == null || session.UserId != userId) throw new NotFoundException("Session not found");
 
+        var resumeId = session.ResumeId;
+        var gapAnalysisId = session.GapAnalysisId;
+
+        await using var tx = await _db.Database.BeginTransactionAsync();
+
+        // 1. Delete the chat session itself
         _db.ChatSessions.Remove(session);
         await _db.SaveChangesAsync();
+
+        // 2. Cascade-delete linked gap analysis (+ practice sessions & answers) if unreferenced
+        if (!string.IsNullOrWhiteSpace(gapAnalysisId))
+        {
+            var gapStillUsed = await _db.ChatSessions.AnyAsync(c => c.GapAnalysisId == gapAnalysisId);
+            if (!gapStillUsed)
+            {
+                var practiceIds = await _db.GapPracticeSessions
+                    .Where(p => p.GapAnalysisId == gapAnalysisId)
+                    .Select(p => p.Id)
+                    .ToListAsync();
+                if (practiceIds.Count > 0)
+                {
+                    await _db.GapAnswers.Where(a => practiceIds.Contains(a.PracticeSessionId)).ExecuteDeleteAsync();
+                    await _db.GapPracticeSessions.Where(p => practiceIds.Contains(p.Id)).ExecuteDeleteAsync();
+                }
+                await _db.GapAnalyses.Where(g => g.Id == gapAnalysisId && (g.UserId == userId || g.UserId == null)).ExecuteDeleteAsync();
+            }
+        }
+
+        // 3. Cascade-delete the uploaded resume and its dependent records if no other
+        //    analysis, mock interview, or prep roadmap still references it.
+        if (!string.IsNullOrWhiteSpace(resumeId))
+        {
+            var resumeStillUsed =
+                await _db.ChatSessions.AnyAsync(c => c.ResumeId == resumeId) ||
+                await _db.InterviewSessions.AnyAsync(i => i.ResumeId == resumeId && i.UserId == userId) ||
+                await _db.PrepRoadmaps.AnyAsync(p => p.ResumeId == resumeId && p.UserId == userId);
+
+            if (!resumeStillUsed)
+            {
+                var extraGapIds = await _db.GapAnalyses
+                    .Where(g => g.ResumeId == resumeId && (g.UserId == userId || g.UserId == null))
+                    .Select(g => g.Id)
+                    .ToListAsync();
+                if (extraGapIds.Count > 0)
+                {
+                    var extraPracticeIds = await _db.GapPracticeSessions
+                        .Where(p => extraGapIds.Contains(p.GapAnalysisId))
+                        .Select(p => p.Id)
+                        .ToListAsync();
+                    if (extraPracticeIds.Count > 0)
+                    {
+                        await _db.GapAnswers.Where(a => extraPracticeIds.Contains(a.PracticeSessionId)).ExecuteDeleteAsync();
+                        await _db.GapPracticeSessions.Where(p => extraPracticeIds.Contains(p.Id)).ExecuteDeleteAsync();
+                    }
+                    await _db.GapAnalyses.Where(g => extraGapIds.Contains(g.Id)).ExecuteDeleteAsync();
+                }
+
+                await _db.PipelineSessions.Where(p => p.ResumeId == resumeId && (p.UserId == userId || p.UserId == null)).ExecuteDeleteAsync();
+                await _db.QuestionSets.Where(q => q.ResumeId == resumeId).ExecuteDeleteAsync();
+                await _db.JobEvaluations.Where(j => j.ResumeId == resumeId).ExecuteDeleteAsync();
+                await _db.Resumes.Where(r => r.Id == resumeId && r.UserId == userId).ExecuteDeleteAsync();
+            }
+        }
+
+        await tx.CommitAsync();
+        _logger.LogInformation("[Chat] Deleted session={SessionId} (cascade resume={ResumeId})", sessionId, resumeId ?? "none");
     }
 
     // ── Chat with AI about resume analysis ────────────────────────────────────

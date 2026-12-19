@@ -20,10 +20,6 @@
             ],
             "tsConfig": "tsconfig.app.json",
             "browser": "src/main.ts",
-            "ssr": {
-              "entry": "server.ts"
-            },
-            "server": "src/main.server.ts",
             "assets": [
               "src/favicon.ico",
               "src/assets",
@@ -67,8 +63,7 @@
               "optimization": false,
               "extractLicenses": false,
               "sourceMap": true,
-              "namedChunks": true,
-              "ssr": false
+              "namedChunks": true
             }
           },
           "defaultConfiguration": "production"
@@ -112,64 +107,6 @@
             ],
             "scripts": []
           }
-        },
-        "server": {
-          "builder": "@angular-devkit/build-angular:server",
-          "options": {
-            "outputPath": "dist/portfolio-site/server",
-            "main": "server.ts",
-            "tsConfig": "tsconfig.server.json"
-          },
-          "configurations": {
-            "production": {
-              "outputHashing": "media",
-              "fileReplacements": [
-                {
-                  "replace": "src/environments/environments.ts",
-                  "with": "src/environments/environments.prod.ts"
-                }
-              ]
-            },
-            "development": {
-              "optimization": false,
-              "sourceMap": true,
-              "extractLicenses": false
-            }
-          },
-          "defaultConfiguration": "production"
-        },
-        "serve-ssr": {
-          "builder": "@angular-devkit/build-angular:ssr-dev-server",
-          "configurations": {
-            "development": {
-              "browserTarget": "portfolio-site:build:development",
-              "serverTarget": "portfolio-site:server:development"
-            },
-            "production": {
-              "browserTarget": "portfolio-site:build:production",
-              "serverTarget": "portfolio-site:server:production"
-            }
-          },
-          "defaultConfiguration": "development"
-        },
-        "prerender": {
-          "builder": "@angular-devkit/build-angular:prerender",
-          "options": {
-            "routes": [
-              "/"
-            ]
-          },
-          "configurations": {
-            "production": {
-              "browserTarget": "portfolio-site:build:production",
-              "serverTarget": "portfolio-site:server:production"
-            },
-            "development": {
-              "browserTarget": "portfolio-site:build:development",
-              "serverTarget": "portfolio-site:server:development"
-            }
-          },
-          "defaultConfiguration": "production"
         }
       }
     }

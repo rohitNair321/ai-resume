@@ -153,6 +153,7 @@ export class ChatService {
     missingSkills?: string[];
     questions?: any[];
     summary?: string;
+    gapAnalysisId?: string;
   }): Observable<any> {
     return this.http.patch(
       `${this.apiEndpoint}/sessions/${sessionId}`,
