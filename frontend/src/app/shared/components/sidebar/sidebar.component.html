@@ -115,16 +115,13 @@
   @if (isAuthenticated() && !appConfig.appConfiguration.collapsed) {
   <div class="sidebar__chat-section">
     <div class="sidebar__chat-header">
-      <h3 class="sidebar__chat-title">Chat History</h3>
-      <button class="sidebar__chat-new" (click)="createNewSession()" title="New chat" aria-label="New chat">
-        <span class="material-icons">add</span>
-      </button>
+      <h3 class="sidebar__chat-title">Recent Analyses</h3>
     </div>
 
     @if (chatSessions().length === 0) {
     <div class="sidebar__chat-empty">
-      <span class="material-icons">chat_bubble_outline</span>
-      <p>No chat history</p>
+      <span class="material-icons">history</span>
+      <p>No recent analyses</p>
     </div>
     } @else {
     <ul class="sidebar__chat-list list-unstyled mb-0">

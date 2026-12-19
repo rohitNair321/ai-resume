@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
 using ResumeAnalyzer.Api.Common;
 using ResumeAnalyzer.Api.Config;
 using ResumeAnalyzer.Api.Data;
@@ -15,6 +16,13 @@ public class CoverLetterDto
     [Required] public string JobDescription { get; set; } = "";
     public string? Tone { get; set; }
     public string? Language { get; set; }
+}
+
+public class AttachJdDto
+{
+    [Required, MaxLength(128)] public string ResumeId { get; set; } = "";
+    [Required, MinLength(15), MaxLength(15000)] public string JobDescription { get; set; } = "";
+    [MaxLength(128)] public string? ChatSessionId { get; set; }
 }
 
 public class MarkProgressDto
@@ -53,6 +61,51 @@ public class GenerateRoadmapDto
     [Range(1, 5)] public int? SdLevel { get; set; }
 }
 
+public class GeneratePrepPlanDto
+{
+    [MaxLength(128)] public string? ResumeId { get; set; }
+    [MaxLength(120)] public string? TargetRole { get; set; }
+    [Range(0, 40)] public int? YearsExperience { get; set; }
+    [MaxLength(300)] public string? FocusSkills { get; set; }
+    public bool PreviewOnly { get; set; }
+}
+
+public class ConfirmPrepPlanDayDto
+{
+    [Range(1, 7)] public int Day { get; set; }
+    [Required, MaxLength(120)] public string Topic { get; set; } = "";
+    [MaxLength(8)] public List<string>? Subtopics { get; set; }
+    [MaxLength(300)] public string? Goal { get; set; }
+    [Range(15, 180)] public int EstimatedMinutes { get; set; } = 60;
+    [MaxLength(32)] public string? Difficulty { get; set; }
+}
+
+public class ConfirmPrepPlanDto
+{
+    [MaxLength(128)] public string? ResumeId { get; set; }
+    [Required, MaxLength(100)] public string TargetRole { get; set; } = "";
+    [MaxLength(80)] public string? Domain { get; set; }
+    [MaxLength(20)] public List<string>? MatchedSkills { get; set; }
+    [Required, MinLength(1), MaxLength(5)] public List<ConfirmPrepPlanDayDto> Week1 { get; set; } = new();
+    [Required, MinLength(1), MaxLength(5)] public List<ConfirmPrepPlanDayDto> Week2 { get; set; } = new();
+    [Required, MinLength(1), MaxLength(5)] public List<ConfirmPrepPlanDayDto> Week3 { get; set; } = new();
+    [Required, MinLength(1), MaxLength(5)] public List<ConfirmPrepPlanDayDto> Week4 { get; set; } = new();
+}
+
+public class StudySheetDto
+{
+    [Range(1, 4)] public int Week { get; set; }
+    [Range(0, 6)] public int TaskIndex { get; set; }
+}
+
+public class RecordQuizAttemptDto
+{
+    [Range(1, 4)] public int Week { get; set; }
+    [Range(0, 6)] public int TaskIndex { get; set; }
+    [Required, MaxLength(20)] public List<int> Selections { get; set; } = new();
+    public bool TimedOut { get; set; }
+}
+
 [ApiController]
 [Route("career")]
 public class CareerController : ControllerBase
@@ -64,38 +117,156 @@ public class CareerController : ControllerBase
     private readonly SessionService _sessionService;
     private readonly PlanService _plans;
     private readonly Core.AiTier _aiTier;
+    private readonly PipelineGuardService _guard;
+    private readonly AppDbContext _db;
 
-    public CareerController(CareerService careerService, SessionService sessionService, PlanService plans, Core.AiTier aiTier)
+    public CareerController(
+        CareerService careerService,
+        SessionService sessionService,
+        PlanService plans,
+        Core.AiTier aiTier,
+        PipelineGuardService guard,
+        AppDbContext db)
     {
         _careerService = careerService;
         _sessionService = sessionService;
         _plans = plans;
         _aiTier = aiTier;
+        _guard = guard;
+        _db = db;
+    }
+
+    private string? GetClientIp()
+    {
+        var forwarded = Request.Headers["X-Forwarded-For"].FirstOrDefault();
+        if (!string.IsNullOrWhiteSpace(forwarded))
+            return forwarded.Split(',')[0].Trim();
+        return HttpContext.Connection.RemoteIpAddress?.ToString();
     }
 
     /// <summary>
-    /// POST /career/pipeline/stream — accepts a resume file + job description
-    /// and streams SSE events back as each pipeline step completes.
+    /// POST /career/pipeline/stream — accepts either a new PDF resume file OR an existing
+    /// saved `resumeId` + optional job description, streaming SSE events per step.
     /// Open with fetch() + ReadableStream, NOT EventSource (GET-only).
     /// </summary>
     [HttpPost("pipeline/stream")]
     [RequestSizeLimit(ResumeController.MaxUploadBytes + 64 * 1024)]
     [RequestFormLimits(MultipartBodyLengthLimit = ResumeController.MaxUploadBytes + 64 * 1024)]
-    public async Task StreamPipeline(IFormFile? file, [FromForm(Name = "jobDescription")] string? jobDescription)
+    public async Task StreamPipeline(
+        IFormFile? file,
+        [FromForm(Name = "jobDescription")] string? jobDescription,
+        [FromForm(Name = "resumeId")] string? resumeId = null)
     {
-        await ResumeController.ValidatePdfUpload(file);
+        var ct = HttpContext.RequestAborted;
+        var usingSavedResume = file == null && !string.IsNullOrWhiteSpace(resumeId);
 
-        // Meter analyses for signed-in users (throws 402 if over the monthly limit,
-        // before any SSE bytes are written). Guests are limited by question-gating.
-        var session = await _sessionService.GetOrCreate(Request, Response);
-        if (session?.UserId != null)
+        string contentHash;
+        if (usingSavedResume)
         {
-            await _plans.EnsureAndConsume(session.UserId, UsageMetrics.ResumeAnalysis);
-            _aiTier.Premium = await _plans.IsPremium(session.UserId);   // Premium → cloud model tier
+            contentHash = $"saved:{resumeId!.Trim()}";
+        }
+        else
+        {
+            await ResumeController.ValidatePdfUpload(file);
+            // Compute SHA-256 content fingerprints (PDF bytes + whitespace-normalized JD)
+            // before running any LLM calls or consuming quota (P1.8).
+            await using var ms = new MemoryStream();
+            await file!.CopyToAsync(ms, ct);
+            contentHash = PipelineGuardService.ComputeHash(ms.ToArray());
+        }
+        var jdHash = PipelineGuardService.ComputeJdHash(jobDescription);
+
+        var session = await _sessionService.GetOrCreate(Request, Response);
+        var isAuth = session?.UserId != null;
+        var clientIp = GetClientIp();
+        var ownerScope = isAuth ? $"u:{session!.UserId}" : $"g:{session?.Token ?? clientIp ?? "anon"}";
+        var ipScope = !isAuth && !string.IsNullOrWhiteSpace(clientIp) ? $"ip:{clientIp}" : null;
+
+        if (usingSavedResume)
+        {
+            if (!isAuth)
+                throw new UnauthorizedException("Sign in to analyze one of your saved resumes.");
+            var ownsSaved = await _db.Resumes.AsNoTracking()
+                .AnyAsync(r => r.Id == resumeId!.Trim() && r.UserId == session!.UserId, ct);
+            if (!ownsSaved)
+                throw new ForbiddenException("Saved resume not found or access denied.");
         }
 
-        await _careerService.FullPipelineStream(file!, jobDescription ?? "", Response,
-            session?.UserId, session?.Token);
+        // Layer 1 (P1.8): Instant SHA-256 dedup replay — 0 LLM tokens, 0 duplicate DB rows.
+        var cached = _guard.TryGetReplay(ownerScope, contentHash, jdHash)
+            ?? (ipScope != null ? _guard.TryGetReplay(ipScope, contentHash, jdHash) : null);
+        if (cached != null)
+        {
+            await _careerService.ReplayPipelineStream(cached, Response, ct);
+            return;
+        }
+
+        // Layer 1b (Step B): Enforce Max 3 saved resumes for signed-in users BEFORE consuming quota
+        // or starting SSE (only when uploading a brand-new PDF).
+        if (isAuth && !usingSavedResume)
+        {
+            var savedCount = await _db.Resumes.AsNoTracking().CountAsync(r => r.UserId == session!.UserId, ct);
+            if (savedCount >= ResumeService.MaxResumesPerUser)
+            {
+                throw new ConflictException(
+                    $"You can keep up to {ResumeService.MaxResumesPerUser} saved resumes. Delete an older resume to upload a new one — or select one of your existing resumes below to analyze against a new job description.");
+            }
+        }
+
+        // Layer 2 (P1.8): Enforce quotas before any SSE bytes or LLM calls begin.
+        if (isAuth)
+        {
+            await _plans.EnsureAndConsume(session!.UserId!, UsageMetrics.ResumeAnalysis);
+            _aiTier.Premium = await _plans.IsPremium(session.UserId!);   // Premium → cloud model tier
+        }
+        else
+        {
+            var since = DateTime.UtcNow.AddHours(-24);
+            var existingGuestCount = !string.IsNullOrWhiteSpace(session?.Token)
+                ? await _db.Resumes.AsNoTracking()
+                    .CountAsync(r => r.SessionId == session.Token && r.UserId == null && r.CreatedAt >= since, ct)
+                : 0;
+            _guard.EnsureAndConsumeGuestQuota(session?.Token, clientIp, existingGuestCount);
+        }
+
+        await _careerService.FullPipelineStream(
+            file,
+            jobDescription ?? "",
+            Response,
+            session?.UserId,
+            session?.Token,
+            ct,
+            onCompleted: replay =>
+            {
+                _guard.StoreReplay(ownerScope, contentHash, jdHash, replay);
+                if (ipScope != null) _guard.StoreReplay(ipScope, contentHash, jdHash, replay);
+            },
+            existingResumeId: usingSavedResume ? resumeId!.Trim() : null);
+    }
+
+    /// <summary>
+    /// POST /career/match-jd — upgrades an existing Resume-Only Audit by scoring it
+    /// against a newly pasted Job Description without re-uploading the PDF.
+    /// </summary>
+    [HttpPost("match-jd")]
+    public async Task<IActionResult> MatchExistingResumeToJd([FromBody] AttachJdDto dto)
+    {
+        var session = await _sessionService.GetSession(Request);
+        if (session == null)
+            throw new UnauthorizedException("Active session required to score against a job description.");
+
+        if (session.UserId != null)
+            _aiTier.Premium = await _plans.IsPremium(session.UserId);
+
+        var data = await _careerService.MatchExistingResumeToJd(
+            dto.ResumeId,
+            dto.JobDescription,
+            dto.ChatSessionId,
+            session.UserId,
+            session.Token,
+            HttpContext.RequestAborted);
+
+        return Ok(new { statusCode = 200, message = "Job description matched", data });
     }
 
     [HttpPost("cover-letter")]
@@ -187,5 +358,111 @@ public class CareerController : ControllerBase
     {
         var data = await _careerService.GetRoadmapWithProgress(id, HttpContext.RequiredUser().Id);
         return Ok(new { statusCode = 200, message = "Roadmap retrieved", data });
+    }
+
+    // ── Sprint 2 Point #6: 4-Week Daily Prep Plan ─────────────────────────────
+
+    /// <summary>GET /career/prep-plan/mine — lists user's saved 4-week prep plans + latest full plan.</summary>
+    [HttpGet("prep-plan/mine")]
+    [AuthGuard]
+    public async Task<IActionResult> ListPrepPlans()
+    {
+        var userId = HttpContext.RequiredUser().Id;
+        var data = await _careerService.GetUserPrepPlans(userId, HttpContext.RequestAborted);
+        return Ok(new { statusCode = 200, message = "Prep plans retrieved", data });
+    }
+
+    /// <summary>POST /career/prep-plan/generate — builds a resume + YoE calibrated 4-week daily study plan (or unsaved draft when previewOnly=true).</summary>
+    [HttpPost("prep-plan/generate")]
+    [AuthGuard]
+    public async Task<IActionResult> GeneratePrepPlan([FromBody] GeneratePrepPlanDto dto)
+    {
+        var user = HttpContext.RequiredUser();
+        var isPremium = await _plans.IsPremium(user.Id);
+        var isAdmin = string.Equals(user.Role, "ADMIN", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(user.Role, "SUPER_ADMIN", StringComparison.OrdinalIgnoreCase);
+        _aiTier.Premium = isPremium;
+        var data = await _careerService.GenerateFourWeekPrepPlan(
+            user.Id,
+            dto.ResumeId,
+            dto.TargetRole,
+            dto.YearsExperience,
+            dto.FocusSkills,
+            dto.PreviewOnly,
+            isPremiumOrAdmin: isPremium || isAdmin,
+            HttpContext.RequestAborted);
+        return Ok(new { statusCode = 200, message = dto.PreviewOnly ? "4-week prep plan draft ready" : "4-week prep plan generated", data });
+    }
+
+    /// <summary>POST /career/prep-plan/confirm — persists a user-reviewed/edited 4-week prep plan draft.</summary>
+    [HttpPost("prep-plan/confirm")]
+    [AuthGuard]
+    public async Task<IActionResult> ConfirmPrepPlan([FromBody] ConfirmPrepPlanDto dto)
+    {
+        var user = HttpContext.RequiredUser();
+        var isPremium = await _plans.IsPremium(user.Id);
+        var isAdmin = string.Equals(user.Role, "ADMIN", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(user.Role, "SUPER_ADMIN", StringComparison.OrdinalIgnoreCase);
+        var data = await _careerService.ConfirmFourWeekPrepPlan(
+            user.Id,
+            dto,
+            isPremiumOrAdmin: isPremium || isAdmin,
+            HttpContext.RequestAborted);
+        return Ok(new { statusCode = 200, message = "4-week prep plan confirmed", data });
+    }
+
+    /// <summary>POST /career/prep-plan/{id}/study-sheet — lazy-generates &amp; caches a 1-hour quick revision sheet for one day.</summary>
+    [HttpPost("prep-plan/{id}/study-sheet")]
+    [AuthGuard]
+    public async Task<IActionResult> GetStudySheet(string id, [FromBody] StudySheetDto dto)
+    {
+        var userId = HttpContext.RequiredUser().Id;
+        _aiTier.Premium = await _plans.IsPremium(userId);
+        var data = await _careerService.GetOrGenerateStudySheet(
+            id,
+            userId,
+            dto.Week,
+            dto.TaskIndex,
+            HttpContext.RequestAborted);
+        return Ok(new { statusCode = 200, message = "Study sheet ready", data });
+    }
+
+    /// <summary>POST /career/prep-plan/{id}/day-quiz — lazy-generates &amp; caches a 10-question interviewer revision quiz for one day.</summary>
+    [HttpPost("prep-plan/{id}/day-quiz")]
+    [AuthGuard]
+    public async Task<IActionResult> GetDayQuiz(string id, [FromBody] StudySheetDto dto)
+    {
+        var userId = HttpContext.RequiredUser().Id;
+        _aiTier.Premium = await _plans.IsPremium(userId);
+        var data = await _careerService.GetOrGenerateDayQuiz(
+            id,
+            userId,
+            dto.Week,
+            dto.TaskIndex,
+            HttpContext.RequestAborted);
+        return Ok(new { statusCode = 200, message = "Day quiz ready", data });
+    }
+
+    /// <summary>POST /career/prep-plan/{id}/day-quiz/attempt — grades selections server-side, stores rolling last-3 attempts, and marks day complete.</summary>
+    [HttpPost("prep-plan/{id}/day-quiz/attempt")]
+    [AuthGuard]
+    public async Task<IActionResult> RecordDayQuizAttempt(string id, [FromBody] RecordQuizAttemptDto dto)
+    {
+        var userId = HttpContext.RequiredUser().Id;
+        var data = await _careerService.RecordDayQuizAttempt(
+            id,
+            userId,
+            dto,
+            HttpContext.RequestAborted);
+        return Ok(new { statusCode = 200, message = "Quiz attempt recorded", data });
+    }
+
+    /// <summary>DELETE /career/prep-plan/{id} — deletes a user's saved prep plan and its progress rows.</summary>
+    [HttpDelete("prep-plan/{id}")]
+    [AuthGuard]
+    public async Task<IActionResult> DeletePrepPlan(string id)
+    {
+        await _careerService.DeletePrepPlan(id, HttpContext.RequiredUser().Id, HttpContext.RequestAborted);
+        return Ok(new { statusCode = 200, message = "Prep plan deleted" });
     }
 }

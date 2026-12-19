@@ -6,36 +6,29 @@ import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
 import { BillingCardComponent } from 'src/app/shared/components/billing-card/billing-card.component';
+import { CustomSelectComponent, SelectOption } from 'src/app/shared/components/ui/custom-select/custom-select.component';
 import { HttpClient } from '@angular/common/http';
 import { environment } from 'src/environments/environments';
-import { AppService } from 'src/app/core/services/app.service';
 import { AuthService } from 'src/app/auth/services/auth.service';
+import { FeatureFlagsService } from 'src/app/core/services/feature-flags.service';
 import { LoadingService } from 'src/app/core/services/loading.service';
 
 @Component({
   selector: 'app-settings',
   standalone: true,
-  imports: [CommonModule, FormsModule, BillingCardComponent],
+  imports: [CommonModule, FormsModule, BillingCardComponent, CustomSelectComponent],
   templateUrl: './settings.component.html',
   styleUrls: ['./settings.component.css'],
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class SettingsComponent implements OnInit {
-  private readonly appService    = inject(AppService);
   private readonly authService   = inject(AuthService);
+  readonly featureFlags          = inject(FeatureFlagsService);
   private readonly loadingService = inject(LoadingService);
   private readonly router        = inject(Router);
   private readonly http          = inject(HttpClient);
   private readonly apiBase       = `${environment.apiBaseUrl}/user`;
   private readonly authApiBase   = `${environment.apiBaseUrl}/auth`;
-
-  // ── Search ──────────────────────────────────────────────────────────────────
-  readonly searchQuery = signal('');
-
-  matchesSearch(card: string): boolean {
-    const q = this.searchQuery().toLowerCase().trim();
-    return !q || card.toLowerCase().includes(q);
-  }
 
   // ── Account ─────────────────────────────────────────────────────────────────
   readonly user = computed(() => this.authService.user());
@@ -105,29 +98,14 @@ export class SettingsComponent implements OnInit {
   language = signal('en');
   isSavingLang = signal(false);
 
-  readonly LANGUAGES = [
-    { value: 'en', label: 'English' },
-    { value: 'hi', label: 'हिन्दी' },
-    { value: 'ta', label: 'தமிழ்' },
-    { value: 'te', label: 'తెలుగు' },
-    { value: 'kn', label: 'ಕನ್ನಡ' },
-    { value: 'mr', label: 'मराठी' },
+  readonly LANGUAGES: SelectOption<string>[] = [
+    { value: 'en', label: 'English', subtitle: 'Default' },
+    { value: 'hi', label: 'हिन्दी', subtitle: 'Hindi' },
+    { value: 'ta', label: 'தமிழ்', subtitle: 'Tamil' },
+    { value: 'te', label: 'తెలుగు', subtitle: 'Telugu' },
+    { value: 'kn', label: 'ಕನ್ನಡ', subtitle: 'Kannada' },
+    { value: 'mr', label: 'मराठी', subtitle: 'Marathi' },
   ];
-
-  // ── AI Preferences ──────────────────────────────────────────────────────────
-  questionCount = signal(20);
-  difficulty    = signal<string>('mixed');
-  aiModel       = signal('llama3');
-  isSavingAi    = signal(false);
-  aiSaved       = signal(false);
-
-  readonly AI_MODELS = [
-    { value: 'llama3',              label: 'llama3 (fast, local)' },
-    { value: 'deepseek-r1:latest',  label: 'deepseek-r1 (reasoning)' },
-    { value: 'qwen2.5-coder:7b',    label: 'qwen2.5-coder (coding)' },
-  ];
-
-  navPlacement = signal<string>('sidebar');
 
   // ── Danger zone ─────────────────────────────────────────────────────────────
   showDeleteConfirm = signal(false);
@@ -158,19 +136,6 @@ export class SettingsComponent implements OnInit {
 
     const saved = localStorage.getItem('prepai_theme') as string | null;
     if (saved) this.theme.set(saved);
-
-    const nav = localStorage.getItem('prepai_nav_placement') as string | null;
-    if (nav) this.navPlacement.set(nav);
-
-    const aiPrefs = localStorage.getItem('prepai_ai_prefs');
-    if (aiPrefs) {
-      try {
-        const p = JSON.parse(aiPrefs);
-        if (p.questionCount) this.questionCount.set(p.questionCount);
-        if (p.difficulty)    this.difficulty.set(p.difficulty);
-        if (p.aiModel)       this.aiModel.set(p.aiModel);
-      } catch { /* ignore */ }
-    }
   }
 
   // ── Account actions ──────────────────────────────────────────────────────────
@@ -261,23 +226,6 @@ export class SettingsComponent implements OnInit {
         this.loadingService.hide();
       },
     });
-  }
-
-  setNavPlacement(p: string): void {
-    this.navPlacement.set(p);
-    this.appService.setNavPlacement(p as 'sidebar' | 'topbar');
-  }
-
-  // ── AI prefs actions ──────────────────────────────────────────────────────────
-
-  saveAiPrefs(): void {
-    localStorage.setItem('prepai_ai_prefs', JSON.stringify({
-      questionCount: this.questionCount(),
-      difficulty:    this.difficulty(),
-      aiModel:       this.aiModel(),
-    }));
-    this.aiSaved.set(true);
-    setTimeout(() => this.aiSaved.set(false), 2000);
   }
 
   // ── Privacy actions (Phase 16.1) ──────────────────────────────────────────────

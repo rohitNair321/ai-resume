@@ -48,7 +48,9 @@ export class LoginComponent extends CommonApp {
     this.authService.login(this.form.value).subscribe({
       next: () => {
         this.isloading.set(false);
-        this.router.navigate(['/']);
+        const returnUrl = this.authService.sanitizeReturnUrl(this.route.snapshot.queryParamMap.get('returnUrl'));
+        this.authService.setPendingReturnUrl(null);
+        this.router.navigateByUrl(returnUrl ?? '/');
       },
       error: (err) => {
         this.isloading.set(false);
@@ -60,7 +62,8 @@ export class LoginComponent extends CommonApp {
   onLoginWithGoogle(): void {
     this.isloading.set(true);
     this.error.set(null);
-    this.authService.loginWithGoogle().subscribe({
+    const returnUrl = this.route.snapshot.queryParamMap.get('returnUrl');
+    this.authService.loginWithGoogle(returnUrl).subscribe({
       error: (err) => {
         this.isloading.set(false);
         this.error.set(err?.message ?? 'Google login failed.');

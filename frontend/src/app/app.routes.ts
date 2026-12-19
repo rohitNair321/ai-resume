@@ -49,6 +49,7 @@ export const routes: Routes = [
       },
       {
         path: 'insights',
+        canActivate: [featureFlagGuard('insights')],
         loadComponent: () =>
           import('./features/insights/insights.component').then(m => m.InsightsComponent),
       },
@@ -66,7 +67,7 @@ export const routes: Routes = [
         path: 'prep-plan',
         canActivate: [featureFlagGuard('prep-plan')],
         loadComponent: () =>
-          import('./features/prep-pack/prep-pack.component').then(m => m.PrepPackComponent),
+          import('./features/prep-plan/prep-plan.component').then(m => m.PrepPlanComponent),
       },
       {
         path: 'prep-pack',
@@ -85,12 +86,14 @@ export const routes: Routes = [
       },
       {
         path: 'resume/builder',
+        canActivate: [featureFlagGuard('resume-builder')],
         data: { fullPage: true }, // hides the "Career Dashboard" header in main-layout
         loadComponent: () =>
           import('./features/resume-builder/resume-builder.component').then(m => m.ResumeBuilderComponent),
       },
       {
         path: 'resume/builder/:id',
+        canActivate: [featureFlagGuard('resume-builder')],
         data: { fullPage: true }, // hides the "Career Dashboard" header in main-layout
         loadComponent: () =>
           import('./features/resume-builder/resume-builder.component').then(m => m.ResumeBuilderComponent),

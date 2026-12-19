@@ -5,7 +5,7 @@
     <a routerLink="/home" class="ar-back">
       <span class="material-icons" aria-hidden="true">arrow_back</span> New Analysis
     </a>
-    @if (resumeData()?.id && isAuthenticated()) {
+    @if (resumeData()?.id && isAuthenticated() && featureFlags.canAccess('resume-builder')) {
     <a class="ar-builder-link" [routerLink]="['/resume/builder']"
       [queryParams]="{ importFrom: resumeData()!.id, feedback: '1' }">
       <span class="material-icons" aria-hidden="true">edit_document</span> Open in Resume Builder
@@ -40,13 +40,18 @@
       </div>
     </div>
     <div class="ar-guest-banner__actions">
-      <a routerLink="/auth/login" class="ar-btn ar-btn--ghost">Sign In</a>
-      <a routerLink="/auth/register" class="ar-btn ar-btn--primary">Create Free Account</a>
+      <a routerLink="/auth/login" [queryParams]="{ returnUrl: '/analysis/local' }" class="ar-btn ar-btn--ghost">Sign In</a>
+      <a routerLink="/auth/register" [queryParams]="{ returnUrl: '/analysis/local' }" class="ar-btn ar-btn--primary">Create Free Account</a>
     </div>
   </aside>
   }
 
   <div class="ar-heading">
+    @if (!hasJobDescription()) {
+    <span class="ar-mode-pill">
+      <span class="material-icons" aria-hidden="true">auto_awesome</span> Resume-Only Audit
+    </span>
+    }
     <h1>{{ title() }}</h1>
     @if (jobMatch()?.summary) {
     <p class="ar-summary-text">{{ jobMatch()!.summary }}</p>
@@ -59,7 +64,7 @@
       <div class="ar-metrics">
         <div class="ar-metric" [class.ar-metric--high]="isHighMatch()">
           <span class="ar-metric__val">{{ jobMatch()?.matchScore ?? 0 }}%</span>
-          <span class="ar-metric__label">Role Match</span>
+          <span class="ar-metric__label">{{ hasJobDescription() ? 'Role Match' : 'Resume Strength' }}</span>
         </div>
         @if (gapAnalysis()) {
         <div class="ar-metric">
@@ -71,16 +76,16 @@
 
       <div class="ar-skills-col">
         <div class="ar-skill-group">
-          <span class="ar-skill-label">Matched skills</span>
+          <span class="ar-skill-label">{{ hasJobDescription() ? 'Matched skills' : 'Core strengths' }}</span>
           <div class="ar-chips">
             @for (skill of (jobMatch()?.matchedSkills ?? []).slice(0, 8); track skill) {
             <span class="ar-chip ar-chip--ok">{{ skill }}</span>
-            } @empty { <span class="ar-muted">No matched skills listed</span> }
+            } @empty { <span class="ar-muted">No core skills listed</span> }
           </div>
         </div>
 
         <div class="ar-skill-group">
-          <span class="ar-skill-label">Gaps to address</span>
+          <span class="ar-skill-label">{{ hasJobDescription() ? 'Gaps to address' : 'High-impact additions' }}</span>
           <div class="ar-chips">
             @for (g of blockingSkills().slice(0, 8); track g.skill) {
             <span class="ar-chip ar-chip--gap">{{ g.skill }}</span>
@@ -180,10 +185,14 @@
   <section class="ar-card" aria-label="Tailor resume and cover letter">
     <div class="ar-section-head">
       <div>
-        <h2>Tailor for this role</h2>
-        <p>Rewrite resume bullets or draft a cover letter aligned directly to this job description.</p>
+        <h2>{{ hasJobDescription() ? 'Tailor for this role' : 'Target a specific job description' }}</h2>
+        <p>
+          {{ hasJobDescription()
+            ? 'Rewrite resume bullets or draft a cover letter aligned directly to this job description.'
+            : 'Paste any job description below to score exact role fit and unlock tailored bullets & cover letters — no need to re-upload your PDF.' }}
+        </p>
       </div>
-      @if (isAuthenticated()) {
+      @if (hasJobDescription() && isAuthenticated()) {
       <div class="ar-seg">
         <button type="button" [class.active]="tailorTab() === 'tailor'" (click)="tailorTab.set('tailor')">
           <span class="material-icons">auto_fix_high</span> Tailor Bullets
@@ -195,7 +204,34 @@
       }
     </div>
 
-    @if (isAuthenticated()) {
+    @if (!hasJobDescription()) {
+    <div class="ar-add-jd">
+      <textarea
+        class="ar-add-jd__input"
+        rows="5"
+        [ngModel]="draftJd()"
+        (ngModelChange)="draftJd.set($event)"
+        [disabled]="isMatchingJd()"
+        placeholder="Paste the job responsibilities and required skills here (at least 15 characters)…"></textarea>
+      @if (matchJdError()) {
+      <p class="ar-add-jd__error" role="alert">{{ matchJdError() }}</p>
+      }
+      <div class="ar-add-jd__actions">
+        <span class="ar-add-jd__hint">Uses your already-parsed resume — updates Role Fit &amp; Skill Gaps in place.</span>
+        <button
+          type="button"
+          class="ar-btn ar-btn--primary"
+          [disabled]="draftJd().trim().length < 15 || isMatchingJd()"
+          (click)="attachJobDescription()">
+          @if (isMatchingJd()) {
+            <span class="material-icons ar-spin" aria-hidden="true">sync</span> Scoring Role Fit…
+          } @else {
+            <span class="material-icons" aria-hidden="true">manage_search</span> Score Against JD
+          }
+        </button>
+      </div>
+    </div>
+    } @else if (isAuthenticated()) {
       @if (tailorTab() === 'tailor') {
       <app-resume-tailor [resumeId]="resumeData()?.id ?? null" [jobDescription]="jobDescription()" />
       } @else {
@@ -210,7 +246,7 @@
           <p>Your resume and job description are already analyzed — sign in to rewrite high-impact bullets and save your work.</p>
         </div>
       </div>
-      <a routerLink="/auth/register" class="ar-btn ar-btn--primary">
+      <a routerLink="/auth/register" [queryParams]="{ returnUrl: '/analysis/local' }" class="ar-btn ar-btn--primary">
         <span class="material-icons" aria-hidden="true">person_add</span> Unlock Free
       </a>
     </div>

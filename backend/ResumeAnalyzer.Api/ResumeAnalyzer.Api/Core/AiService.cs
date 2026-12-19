@@ -6,17 +6,18 @@ using System.Text.RegularExpressions;
 namespace ResumeAnalyzer.Api.Core;
 
 /// <summary>
-/// Provider-routed LLM client + SSE helpers.
+/// Provider-routed LLM client with multi-provider auto-failover + SSE helpers.
 ///
-/// `Ai:Provider` selects the driver:
-///   - "ollama"        → native Ollama /api/chat protocol (local dev, free tier)
+/// `Ai:Provider` selects the primary driver, and optional `Ai:FallbackProviders`
+/// (comma-separated, e.g. "groq,openrouter") defines the ordered failover chain:
+///   - "ollama"        → native Ollama /api/chat protocol (local dev default)
 ///   - anything else   → OpenAI-compatible /chat/completions using the config
-///                       section Ai:{Provider} (e.g. "nvidia" → Ai:Nvidia).
-///                       Works for NVIDIA NIM, Groq, OpenAI, Together, ...
+///                       section Ai:{Provider} (e.g. "gemini" → Ai:Gemini,
+///                       "groq" → Ai:Groq, "openrouter" → Ai:OpenRouter).
 ///
-/// Callers pass AiModels task keys (Parser/Question/Reasoner); the concrete
-/// model name comes from Ai:{Provider}:Models:{TaskKey}. Generate() returns
-/// repaired JSON; GenerateText() returns clean prose.
+/// On transient 429/503/5xx/timeout errors, the failing provider is placed on a
+/// 2-minute circuit-breaker cooldown and the call transparently fails over to the
+/// next configured provider.
 /// </summary>
 public class AiService
 {
@@ -25,37 +26,90 @@ public class AiService
     private readonly AiTier _tier;
     private readonly ILogger<AiService> _logger;
     private readonly AiResponseCache? _cache;
+    private readonly IHttpContextAccessor? _httpContextAccessor;
+    private readonly AiProviderCircuitBreaker _circuitBreaker;
 
-    // `cache` is optional so the JSON-repair unit tests can construct AiService directly.
-    public AiService(IHttpClientFactory httpFactory, IConfiguration config, AiTier tier,
-        ILogger<AiService> logger, AiResponseCache? cache = null)
+    // Optional dependencies allow unit tests to construct AiService directly.
+    public AiService(
+        IHttpClientFactory httpFactory,
+        IConfiguration config,
+        AiTier tier,
+        ILogger<AiService> logger,
+        AiResponseCache? cache = null,
+        IHttpContextAccessor? httpContextAccessor = null,
+        AiProviderCircuitBreaker? circuitBreaker = null)
     {
         _httpFactory = httpFactory;
         _config = config;
         _tier = tier;
         _logger = logger;
         _cache = cache;
+        _httpContextAccessor = httpContextAccessor;
+        _circuitBreaker = circuitBreaker ?? new AiProviderCircuitBreaker();
     }
+
+    private CancellationToken ResolveCt(CancellationToken ct)
+        => ct.CanBeCanceled ? ct : (_httpContextAccessor?.HttpContext?.RequestAborted ?? CancellationToken.None);
 
     private string Provider => (_config["Ai:Provider"] ?? "ollama").Trim();
 
-    private string ResolveModel(string taskKey)
+    private TimeSpan CooldownDuration
+    {
+        get
+        {
+            var seconds = _config.GetValue<int?>("Ai:CooldownSeconds") ?? 120;
+            return TimeSpan.FromSeconds(Math.Clamp(seconds, 5, 1800));
+        }
+    }
+
+    private IReadOnlyList<string> BuildProviderChain()
+    {
+        var chain = new List<string>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        void Add(string? p)
+        {
+            var trimmed = (p ?? "").Trim();
+            if (trimmed.Length > 0 && seen.Add(trimmed)) chain.Add(trimmed);
+        }
+
+        Add(Provider);
+
+        var fallbacks = _config["Ai:FallbackProviders"];
+        if (!string.IsNullOrWhiteSpace(fallbacks))
+        {
+            foreach (var fb in fallbacks.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+                Add(fb);
+        }
+
+        return chain;
+    }
+
+    private bool HasCredentials(string provider)
+    {
+        if (provider.Equals("ollama", StringComparison.OrdinalIgnoreCase)) return true;
+        return !string.IsNullOrWhiteSpace(_config[$"Ai:{provider}:ApiKey"]);
+    }
+
+    private string ResolveModel(string taskKey) => ResolveModelFor(Provider, taskKey);
+
+    private string ResolveModelFor(string provider, string taskKey)
     {
         // Premium-plan requests use the premium model set when one is configured
         // for this provider+task; otherwise everyone falls back to the standard model.
         if (_tier.Premium)
         {
-            var premium = _config[$"Ai:{Provider}:PremiumModels:{taskKey}"];
+            var premium = _config[$"Ai:{provider}:PremiumModels:{taskKey}"];
             if (!string.IsNullOrWhiteSpace(premium)) return premium;
         }
-        return _config[$"Ai:{Provider}:Models:{taskKey}"]
+        return _config[$"Ai:{provider}:Models:{taskKey}"]
                ?? taskKey; // fallback: treat the argument as a literal model name
     }
 
-    private HttpClient Client()
+    private HttpClient Client(string provider)
     {
         var client = _httpFactory.CreateClient("ai");
-        var defaultSeconds = Provider.Equals("ollama", StringComparison.OrdinalIgnoreCase) ? 300 : 90;
+        var defaultSeconds = provider.Equals("ollama", StringComparison.OrdinalIgnoreCase) ? 300 : 90;
         var timeoutSeconds = _config.GetValue<int?>("Ai:TimeoutSeconds") ?? defaultSeconds;
         client.Timeout = TimeSpan.FromSeconds(Math.Clamp(timeoutSeconds, 15, 600));
         return client;
@@ -63,9 +117,9 @@ public class AiService
 
     // ── Public API (unchanged shape — all module services depend on it) ───────
 
-    public async Task<JsonNode> Generate(string taskKey, string prompt, double? temperature = null)
+    public async Task<JsonNode> Generate(string taskKey, string prompt, double? temperature = null, CancellationToken ct = default)
     {
-        var raw = await Chat(taskKey, prompt, jsonMode: true, temperature: temperature);
+        var raw = await Chat(taskKey, prompt, jsonMode: true, temperature: temperature, ct: ct);
         return ParseJson(raw);
     }
 
@@ -75,9 +129,9 @@ public class AiService
     /// and does ONE corrective retry (feeding the validation errors back) before returning the
     /// best-effort result. Callers get output that conforms far more reliably than prompt-only JSON.
     /// </summary>
-    public async Task<JsonNode> GenerateSchema(string taskKey, string prompt, JsonSchemaSpec spec, double? temperature = null)
+    public async Task<JsonNode> GenerateSchema(string taskKey, string prompt, JsonSchemaSpec spec, double? temperature = null, CancellationToken ct = default)
     {
-        var raw = await Chat(taskKey, prompt, jsonMode: true, schema: spec, temperature: temperature);
+        var raw = await Chat(taskKey, prompt, jsonMode: true, schema: spec, temperature: temperature, ct: ct);
         var node = ParseJson(raw);
         var errors = spec.Validate(node);
         if (errors.Count == 0) return node;
@@ -86,15 +140,15 @@ public class AiService
         var retryPrompt = prompt +
             "\n\nYour previous JSON did not match the required schema. Fix these problems and return ONLY valid JSON:\n- " +
             string.Join("\n- ", errors.Take(8));
-        var raw2 = await Chat(taskKey, retryPrompt, jsonMode: true, schema: spec, temperature: temperature);
+        var raw2 = await Chat(taskKey, retryPrompt, jsonMode: true, schema: spec, temperature: temperature, ct: ct);
         var node2 = ParseJson(raw2);
         return spec.IsValid(node2) ? node2 : node;   // fall back to the first attempt if still invalid
     }
 
     /// <summary>Free-form text — no JSON mode. Use for cover letters and prose outputs.</summary>
-    public async Task<string> GenerateText(string taskKey, string prompt)
+    public async Task<string> GenerateText(string taskKey, string prompt, CancellationToken ct = default)
     {
-        var content = await Chat(taskKey, prompt, jsonMode: false);
+        var content = await Chat(taskKey, prompt, jsonMode: false, ct: ct);
 
         // Strip any accidental JSON wrapping or think blocks
         content = Regex.Replace(content, "<think>[\\s\\S]*?</think>", "", RegexOptions.IgnoreCase);
@@ -102,36 +156,92 @@ public class AiService
         return content.Trim();
     }
 
-    // ── Driver routing ─────────────────────────────────────────────────────────
+    // ── Driver routing with circuit-breaker failover ───────────────────────────
 
-    private async Task<string> Chat(string taskKey, string prompt, bool jsonMode, JsonSchemaSpec? schema = null, double? temperature = null)
+    private sealed class AiProviderTransientException : Exception
     {
-        var model = ResolveModel(taskKey);
+        public AiProviderTransientException(string message, Exception? inner = null) : base(message, inner) { }
+    }
 
-        // Response cache (13.4): a hit skips the model call entirely. Keyed on the exact
-        // prompt (incl. any schema signature) so it never returns a stale shape.
-        var cachePrompt = schema != null ? prompt + "schema:" + schema.Name : prompt;
-        if (temperature.HasValue) cachePrompt += $"|temperature={temperature.Value}";
-        if (_cache != null)
+    private async Task<string> Chat(string taskKey, string prompt, bool jsonMode, JsonSchemaSpec? schema = null, double? temperature = null, CancellationToken ct = default)
+    {
+        var token = ResolveCt(ct);
+        token.ThrowIfCancellationRequested();
+
+        var configuredChain = BuildProviderChain();
+        var usableChain = configuredChain.Where(HasCredentials).ToList();
+        if (usableChain.Count == 0)
         {
-            var hit = await _cache.Get(Provider, model, jsonMode, cachePrompt);
-            if (hit != null) return hit;
+            var primary = configuredChain.FirstOrDefault() ?? Provider;
+            throw new Exception($"Missing config Ai:{primary}:ApiKey — set env var Ai__{primary}__ApiKey");
         }
 
-        _logger.LogInformation("[AI] provider={Provider} task={Task} model={Model} json={Json} schema={Schema} prompt_len={Len}",
-            Provider, taskKey, model, jsonMode, schema?.Name ?? "-", prompt.Length);
+        var orderedCandidates = _circuitBreaker.OrderCandidates(usableChain);
+        var cachePrompt = schema != null ? prompt + " schema:" + schema.Name : prompt;
+        if (temperature.HasValue) cachePrompt += $"|temperature={temperature.Value}";
 
-        var result = Provider.Equals("ollama", StringComparison.OrdinalIgnoreCase)
-            ? await ChatOllama(model, prompt, jsonMode, schema, temperature)
-            : await ChatOpenAiCompatible(model, prompt, jsonMode, temperature);
+        // Check response cache across healthy candidates first so a cached answer skips all HTTP calls.
+        if (_cache != null)
+        {
+            foreach (var candidate in orderedCandidates)
+            {
+                var candidateModel = ResolveModelFor(candidate, taskKey);
+                var hit = await _cache.Get(candidate, candidateModel, jsonMode, cachePrompt);
+                if (hit != null) return hit;
+            }
+        }
 
-        if (_cache != null) await _cache.Set(Provider, model, jsonMode, cachePrompt, result);
-        return result;
+        Exception? lastError = null;
+        for (var i = 0; i < orderedCandidates.Count; i++)
+        {
+            token.ThrowIfCancellationRequested();
+            var provider = orderedCandidates[i];
+            var model = ResolveModelFor(provider, taskKey);
+
+            _logger.LogInformation("[AI] provider={Provider} task={Task} model={Model} json={Json} schema={Schema} prompt_len={Len}",
+                provider, taskKey, model, jsonMode, schema?.Name ?? "-", prompt.Length);
+
+            try
+            {
+                var result = provider.Equals("ollama", StringComparison.OrdinalIgnoreCase)
+                    ? await ChatOllama(provider, model, prompt, jsonMode, schema, temperature, token)
+                    : await ChatOpenAiCompatible(provider, model, prompt, jsonMode, temperature, token);
+
+                _circuitBreaker.Reset(provider);
+                if (_cache != null) await _cache.Set(provider, model, jsonMode, cachePrompt, result);
+                return result;
+            }
+            catch (OperationCanceledException) when (token.IsCancellationRequested)
+            {
+                // User disconnected / cancelled request — abort immediately, do NOT failover or trip breaker.
+                throw;
+            }
+            catch (Exception ex) when (ex is AiProviderTransientException or HttpRequestException or TaskCanceledException)
+            {
+                lastError = ex;
+                _circuitBreaker.Trip(provider, CooldownDuration);
+                var hasNext = i < orderedCandidates.Count - 1;
+                if (hasNext)
+                {
+                    _logger.LogWarning(
+                        "[AI] provider={Provider} transient failure ({Msg}) — tripped {Sec}s cooldown, failing over to {Next}",
+                        provider, ex.Message, (int)CooldownDuration.TotalSeconds, orderedCandidates[i + 1]);
+                }
+                else
+                {
+                    _logger.LogError(
+                        "[AI] provider={Provider} failed ({Msg}) — no remaining healthy fallback providers",
+                        provider, ex.Message);
+                }
+            }
+        }
+
+        throw lastError ?? new Exception("All configured AI providers failed.");
     }
 
     // ── Driver: native Ollama ──────────────────────────────────────────────────
 
-    private async Task<string> ChatOllama(string model, string prompt, bool jsonMode, JsonSchemaSpec? schema = null, double? temperature = null)
+    private async Task<string> ChatOllama(string provider, string model, string prompt, bool jsonMode, JsonSchemaSpec? schema = null, double? temperature = null, CancellationToken ct = default)
     {
         var baseUrl = (_config["Ai:Ollama:BaseUrl"] ?? "http://localhost:11434").TrimEnd('/');
 
@@ -143,42 +253,46 @@ public class AiService
             ["options"] = new JsonObject
             {
                 ["temperature"] = temperature ?? 0.1,
-                ["num_predict"] = 2500,
+                ["num_predict"] = 4096,
             },
         };
         // Ollama enforces a JSON schema when `format` is a schema object; else plain JSON mode.
         if (schema != null) body["format"] = schema.ToOllamaFormat();
         else if (jsonMode) body["format"] = "json";
 
-        using var res = await Client().PostAsync($"{baseUrl}/api/chat",
-            new StringContent(body.ToJsonString(), Encoding.UTF8, "application/json"));
+        using var res = await Client(provider).PostAsync($"{baseUrl}/api/chat",
+            new StringContent(body.ToJsonString(), Encoding.UTF8, "application/json"), ct);
 
         if (!res.IsSuccessStatusCode)
-            throw new Exception($"Ollama error: {(int)res.StatusCode} {res.ReasonPhrase}");
+        {
+            var msg = $"Ollama error: {(int)res.StatusCode} {res.ReasonPhrase}";
+            if (AiProviderCircuitBreaker.IsFailoverStatusCode(res.StatusCode))
+                throw new AiProviderTransientException(msg);
+            throw new Exception(msg);
+        }
 
-        var data = JsonNode.Parse(await res.Content.ReadAsStringAsync());
+        var data = JsonNode.Parse(await res.Content.ReadAsStringAsync(ct));
         var content = data?["message"]?["content"]?.ToString();
 
         if (string.IsNullOrEmpty(content))
-            throw new Exception($"AI returned empty response: {data?.ToJsonString()}");
+            throw new AiProviderTransientException($"AI returned empty response: {data?.ToJsonString()}");
 
         return content;
     }
 
-    // ── Driver: OpenAI-compatible (NVIDIA NIM, Groq, OpenAI, ...) ─────────────
+    // ── Driver: OpenAI-compatible (Gemini, Groq, OpenRouter, OpenAI, ...) ─────
 
-    private async Task<string> ChatOpenAiCompatible(string model, string prompt, bool jsonMode, double? temperature = null)
+    private async Task<string> ChatOpenAiCompatible(string provider, string model, string prompt, bool jsonMode, double? temperature = null, CancellationToken ct = default)
     {
-        var section = $"Ai:{Provider}";
+        var section = $"Ai:{provider}";
         var baseUrl = (_config[$"{section}:BaseUrl"]
             ?? throw new Exception($"Missing config {section}:BaseUrl")).TrimEnd('/');
         var apiKey = _config[$"{section}:ApiKey"];
         if (string.IsNullOrEmpty(apiKey))
-            throw new Exception($"Missing config {section}:ApiKey — set env var Ai__{Provider}__ApiKey");
+            throw new Exception($"Missing config {section}:ApiKey — set env var Ai__{provider}__ApiKey");
 
         // JSON output is enforced by the prompts + ParseJson repair rather than
-        // response_format — not every hosted model (e.g. deepseek-r1 with its
-        // <think> blocks) accepts response_format json_object.
+        // response_format — not every hosted model accepts response_format json_object.
         var body = new JsonObject
         {
             ["model"] = model,
@@ -193,22 +307,32 @@ public class AiService
         };
         req.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", apiKey);
 
-        using var res = await Client().SendAsync(req);
-        var bodyText = await res.Content.ReadAsStringAsync();
+        if (provider.Equals("openrouter", StringComparison.OrdinalIgnoreCase))
+        {
+            var referer = _config["App:FrontendUrl"] ?? "https://prepai-frontend-ov57.onrender.com";
+            req.Headers.TryAddWithoutValidation("HTTP-Referer", referer);
+            req.Headers.TryAddWithoutValidation("X-Title", "PrepAI Studio");
+        }
+
+        using var res = await Client(provider).SendAsync(req, ct);
+        var bodyText = await res.Content.ReadAsStringAsync(ct);
 
         if (!res.IsSuccessStatusCode)
         {
             string detail;
             try { detail = JsonNode.Parse(bodyText)?["error"]?["message"]?.ToString() ?? bodyText; }
             catch { detail = bodyText; }
-            throw new Exception($"{Provider} AI error: {(int)res.StatusCode} {detail}");
+            var msg = $"{provider} AI error: {(int)res.StatusCode} {detail}";
+            if (AiProviderCircuitBreaker.IsFailoverStatusCode(res.StatusCode))
+                throw new AiProviderTransientException(msg);
+            throw new Exception(msg);
         }
 
         var data = JsonNode.Parse(bodyText);
         var content = data?["choices"]?[0]?["message"]?["content"]?.ToString();
 
         if (string.IsNullOrEmpty(content))
-            throw new Exception($"AI returned empty response: {bodyText}");
+            throw new AiProviderTransientException($"{provider} AI returned empty response");
 
         return content;
     }

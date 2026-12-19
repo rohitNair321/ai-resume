@@ -38,7 +38,7 @@ export const defaultConfig: LayoutConfig = {
     showAgentChat: false,
     showUserProfileView: true,
     showNotifications: false,
-    collapsed: true,
+    collapsed: false,
     isMobile: false,
     isFixed: true,
   },

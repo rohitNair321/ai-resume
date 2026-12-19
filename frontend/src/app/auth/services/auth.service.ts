@@ -41,6 +41,8 @@ interface AuthPayload {
   appData?: unknown;
 }
 
+const AUTH_RETURN_URL_KEY = 'prepai_auth_return_url_v1';
+
 @Injectable({
   providedIn: 'root'
 })
@@ -163,7 +165,41 @@ export class AuthService {
     );
   }
 
-  loginWithGoogle(): Observable<any> {
+  /**
+   * Security: only allow safe internal SPA paths (blocks open redirects like `//evil.com`,
+   * `https://...`, `javascript:...`, or looping back to `/auth/*`).
+   */
+  sanitizeReturnUrl(raw?: string | null): string | null {
+    const trimmed = (raw ?? '').trim();
+    if (!trimmed.startsWith('/')) return null;
+    if (trimmed.startsWith('//') || trimmed.includes('\\')) return null;
+    if (trimmed.startsWith('/auth')) return null;
+    if (/^\/[a-z]+:/i.test(trimmed)) return null;
+    return trimmed;
+  }
+
+  setPendingReturnUrl(raw?: string | null): void {
+    const safe = this.sanitizeReturnUrl(raw);
+    try {
+      if (typeof sessionStorage === 'undefined') return;
+      if (safe) sessionStorage.setItem(AUTH_RETURN_URL_KEY, safe);
+      else sessionStorage.removeItem(AUTH_RETURN_URL_KEY);
+    } catch { /* ignore */ }
+  }
+
+  consumePendingReturnUrl(): string | null {
+    try {
+      if (typeof sessionStorage === 'undefined') return null;
+      const raw = sessionStorage.getItem(AUTH_RETURN_URL_KEY);
+      sessionStorage.removeItem(AUTH_RETURN_URL_KEY);
+      return this.sanitizeReturnUrl(raw);
+    } catch {
+      return null;
+    }
+  }
+
+  loginWithGoogle(returnUrl?: string | null): Observable<any> {
+    this.setPendingReturnUrl(returnUrl);
     // Redirect to backend Google OAuth endpoint
     window.location.href = `${this.apiV1BaseUrl}/google`;
     return of({ success: true });

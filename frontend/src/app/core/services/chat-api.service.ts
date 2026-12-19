@@ -199,6 +199,85 @@ export interface PrepPack {
   tips:          string[];
 }
 
+export interface PrepPlanConcept {
+  title: string;
+  explanation: string;
+  whyUseIt?: string;
+  whereUsed?: string;
+  benefitsAndImpact?: string;
+  codeSnippet?: string;
+  keyTakeaway?: string;
+}
+
+export interface PrepPlanQa {
+  question: string;
+  strongAnswer: string;
+}
+
+export interface PrepPlanQuizQuestion {
+  question: string;
+  options: string[];
+  correctIndex: number;
+  explanation: string;
+}
+
+export interface PrepPlanQuizAttempt {
+  attemptNumber: number;
+  takenAt: string;
+  score: number;
+  total: number;
+  timedOut: boolean;
+  selections: number[];
+}
+
+export interface PrepPlanStudyGuide {
+  overview: string;
+  keyConcepts: PrepPlanConcept[];
+  commonPitfalls: string[];
+  interviewQuestions?: PrepPlanQa[];
+  quiz?: PrepPlanQuizQuestion[];
+  quizDurationSeconds?: number;
+  quizAttempts?: PrepPlanQuizAttempt[];
+  practicePrompt: string;
+  generatedAt?: string;
+}
+
+export interface PrepPlanDay {
+  day: number;
+  topic: string;
+  subtopics: string[];
+  goal: string;
+  estimatedMinutes: number;
+  difficulty: string;
+  studyGuide?: PrepPlanStudyGuide | null;
+}
+
+export interface PrepPlanProgressItem {
+  week: number;
+  taskIndex: number;
+  completedAt?: string | null;
+}
+
+export interface PrepPlanSummary {
+  id: string;
+  resumeId?: string | null;
+  domain: string;
+  targetRole: string;
+  completedCount: number;
+  totalCount: number;
+  createdAt: string;
+}
+
+export interface PrepPlanDetail extends PrepPlanSummary {
+  week1: PrepPlanDay[];
+  week2: PrepPlanDay[];
+  week3: PrepPlanDay[];
+  week4: PrepPlanDay[];
+  matchedSkills: string[];
+  missingSkills: string[];
+  progress: PrepPlanProgressItem[];
+}
+
 export interface CodeReview {
   score:           number;
   correctness:     string;
@@ -218,7 +297,8 @@ export interface JobMatchData {
   niceToHaveSkills?: string[];  // Phase 9 LLM-1 — returned by upgraded matchJob prompt
   summary:           string;
   gaps?:             SkillGap[]; // Phase 13.3 — per-gap criticality + JD evidence quotes
-  method?:           string;     // "grounded" (embedding pre-pass) | "llm"
+  method?:           string;     // "grounded" | "llm" | "resume_audit"
+  inferredRole?:     string;     // populated in Resume-Only Audit mode (no JD)
 }
 
 export interface JobMatchResponse {
@@ -456,6 +536,10 @@ export class ChatApiService {
       .pipe(map(r => r?.data ?? r ?? []));
   }
 
+  deleteSavedResume(resumeId: string): Observable<void> {
+    return this.http.delete<void>(`${this.api.resume}/${encodeURIComponent(resumeId)}`, { withCredentials: true });
+  }
+
   uploadResume(file: File): Observable<ResumeUploadResponse> {
     const fd = new FormData();
     fd.append('file', file, file.name);
@@ -598,10 +682,29 @@ export class ChatApiService {
     return this.sseService.connectWithPost(`${this.api.career}/pipeline/stream`, fd);
   }
 
+  streamCareerPipelineWithSavedResume(resumeId: string, jobDescription: string): Observable<PipelineStreamEvent> {
+    const fd = new FormData();
+    fd.append('resumeId', resumeId);
+    fd.append('jobDescription', jobDescription);
+    return this.sseService.connectWithPost(`${this.api.career}/pipeline/stream`, fd);
+  }
+
   // ── Misc ────────────────────────────────────────────────────────────────────
 
   optimizeResume(payload: any) {
     return this.http.post(`${this.api.career}/optimize-resume`, payload, { withCredentials: true });
+  }
+
+  matchExistingResumeToJd(payload: {
+    resumeId: string;
+    jobDescription: string;
+    chatSessionId?: string | null;
+  }): Observable<{ jobMatch: JobMatchData; gapAnalysis: GapAnalysisData | null }> {
+    return this.http.post<any>(
+      `${this.api.career}/match-jd`,
+      payload,
+      { withCredentials: true },
+    ).pipe(map(res => res?.data ?? res));
   }
 
   evaluateAnswer(payload: any) {
@@ -688,6 +791,82 @@ export class ChatApiService {
       { week, taskIndex, completed },
       { withCredentials: true },
     );
+  }
+
+  // ── Sprint 2 Point #6: 4-Week Daily Prep Plan ───────────────────────────────
+
+  getUserPrepPlans(): Observable<{ plans: PrepPlanSummary[]; activePlan: PrepPlanDetail | null }> {
+    return this.http.get<any>(`${this.api.career}/prep-plan/mine`, { withCredentials: true })
+      .pipe(map(r => r?.data ?? { plans: [], activePlan: null }));
+  }
+
+  getPrepPlanById(id: string): Observable<PrepPlanDetail> {
+    return this.http.get<any>(`${this.api.career}/roadmap/${encodeURIComponent(id)}`, { withCredentials: true })
+      .pipe(map(r => r?.data ?? r));
+  }
+
+  generatePrepPlan(dto: {
+    resumeId?: string | null;
+    targetRole?: string;
+    yearsExperience?: number;
+    focusSkills?: string;
+    previewOnly?: boolean;
+  }): Observable<PrepPlanDetail> {
+    return this.http.post<any>(`${this.api.career}/prep-plan/generate`, dto, { withCredentials: true })
+      .pipe(map(r => r?.data ?? r));
+  }
+
+  confirmPrepPlan(dto: {
+    resumeId?: string | null;
+    targetRole: string;
+    domain?: string;
+    matchedSkills?: string[];
+    week1: PrepPlanDay[];
+    week2: PrepPlanDay[];
+    week3: PrepPlanDay[];
+    week4: PrepPlanDay[];
+  }): Observable<PrepPlanDetail> {
+    return this.http.post<any>(`${this.api.career}/prep-plan/confirm`, dto, { withCredentials: true })
+      .pipe(map(r => r?.data ?? r));
+  }
+
+  getPrepPlanStudySheet(planId: string, week: number, taskIndex: number): Observable<{ cached: boolean; studyGuide: PrepPlanStudyGuide }> {
+    return this.http.post<any>(
+      `${this.api.career}/prep-plan/${encodeURIComponent(planId)}/study-sheet`,
+      { week, taskIndex },
+      { withCredentials: true },
+    ).pipe(map(r => r?.data ?? r));
+  }
+
+  getPrepPlanDayQuiz(planId: string, week: number, taskIndex: number): Observable<{
+    cached: boolean;
+    quiz: PrepPlanQuizQuestion[];
+    quizDurationSeconds: number;
+    quizAttempts: PrepPlanQuizAttempt[];
+  }> {
+    return this.http.post<any>(
+      `${this.api.career}/prep-plan/${encodeURIComponent(planId)}/day-quiz`,
+      { week, taskIndex },
+      { withCredentials: true },
+    ).pipe(map(r => r?.data ?? r));
+  }
+
+  recordPrepPlanQuizAttempt(
+    planId: string,
+    week: number,
+    taskIndex: number,
+    selections: number[],
+    timedOut: boolean,
+  ): Observable<{ attempt: PrepPlanQuizAttempt; quizAttempts: PrepPlanQuizAttempt[]; completed: boolean }> {
+    return this.http.post<any>(
+      `${this.api.career}/prep-plan/${encodeURIComponent(planId)}/day-quiz/attempt`,
+      { week, taskIndex, selections, timedOut },
+      { withCredentials: true },
+    ).pipe(map(r => r?.data ?? r));
+  }
+
+  deletePrepPlan(planId: string): Observable<void> {
+    return this.http.delete<void>(`${this.api.career}/prep-plan/${encodeURIComponent(planId)}`, { withCredentials: true });
   }
 
   getRoadmap(roadmapId: string): Observable<PrepRoadmapData> {

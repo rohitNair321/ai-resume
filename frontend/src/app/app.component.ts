@@ -25,11 +25,18 @@ export class AppComponent extends CommonApp {
     const params = new URLSearchParams(window.location.search);
     const isOAuthReturn = params.get('auth') === 'success';
 
-    this.authService.initiateApp().subscribe(() => {
+    this.authService.initiateApp().subscribe((res) => {
       if (isOAuthReturn) {
         // Remove ?auth=success from the URL without triggering a reload
         const cleanUrl = window.location.pathname + window.location.hash;
         window.history.replaceState({}, '', cleanUrl);
+
+        if (res?.authenticated) {
+          const returnUrl = this.authService.consumePendingReturnUrl();
+          if (returnUrl) {
+            this.router.navigateByUrl(returnUrl, { replaceUrl: true });
+          }
+        }
       }
     });
   }

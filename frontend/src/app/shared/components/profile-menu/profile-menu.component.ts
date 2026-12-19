@@ -70,11 +70,6 @@ export class ProfileMenuComponent extends CommonApp {
     if (this.showDropdown()) this.showDropdown.set(false);
   }
 
-  goToProfile(): void {
-    this.showDropdown.set(false);
-    this.router.navigate(['/profile']);
-  }
-
   goToSettings(): void {
     this.showDropdown.set(false);
     this.router.navigate(['/settings']);

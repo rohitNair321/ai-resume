@@ -199,9 +199,13 @@ else
     builder.Services.AddSingleton<IEmailSender, ConsoleEmailSender>();
 
 // ── Application services ──────────────────────────────────────────────────────
+builder.Services.AddHttpContextAccessor();
 builder.Services.AddScoped<ResumeAnalyzer.Api.Core.AiTier>();
 builder.Services.AddMemoryCache();
 builder.Services.AddSingleton<AiResponseCache>();   // process-wide AI response cache (Phase 13.4)
+builder.Services.AddSingleton<AiProviderCircuitBreaker>(); // Sprint 2 Point #2 multi-provider 2m cooldown
+builder.Services.AddSingleton<PipelineGuardService>(); // P1.8 SHA-256 dedup + dual guest quota
+builder.Services.AddHostedService<GuestCleanupService>(); // P1.8 periodic orphan guest cleanup
 builder.Services.AddScoped<AiService>();
 // RAG (Phase 13.1): embeddings + Qdrant vector store.
 // EmbeddingService is stateless → singleton (so the singleton AiResponseCache can depend on it).

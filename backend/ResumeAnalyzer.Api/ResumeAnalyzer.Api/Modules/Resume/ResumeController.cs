@@ -90,6 +90,14 @@ public class ResumeController : ControllerBase
         return Ok(new { statusCode = 200, message = "Saved resumes retrieved", data });
     }
 
+    [HttpDelete("{id}")]
+    [AuthGuard]
+    public async Task<IActionResult> DeleteUserResume(string id)
+    {
+        await _resumeService.DeleteUserResume(id, HttpContext.RequiredUser().Id, HttpContext.RequestAborted);
+        return Ok(new { statusCode = 200, message = "Resume deleted" });
+    }
+
     [HttpGet("{id}")]
     public async Task<IActionResult> GetParsedResume(string id)
     {

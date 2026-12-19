@@ -106,7 +106,7 @@ export class MainLayoutComponent extends CommonApp implements OnInit, OnDestroy 
 
     if (cfg.type === undefined) cfg.type = 'sidebar';
     if (cfg.sidebarPosition === undefined) cfg.sidebarPosition = 'left';
-    if (cfg.collapsed === undefined) cfg.collapsed = true;
+    if (cfg.collapsed === undefined) cfg.collapsed = false;
     if (cfg.isMobile === undefined) cfg.isMobile = this._isMobile();
     if (cfg.showUserProfileView === undefined) cfg.showUserProfileView = true;
     if (cfg.showNotifications === undefined) cfg.showNotifications = this.appService.role() === 'USER';

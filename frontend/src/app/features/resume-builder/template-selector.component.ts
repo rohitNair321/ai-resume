@@ -24,19 +24,16 @@ const TEMPLATE_KEYS = ['classic', 'modern', 'minimal', 'professional', 'tech', '
         >
           <div class="template-thumb__preview">
             <!--
-              srcdoc gives each thumbnail its own CSS scope — no style bleeding
-              between templates. scrolling="no" & tabindex="-1" prevent user
-              interaction with the tiny frame.
+              Memoized inline HTML preview of static RESUME_DUMMY_DATA (all strings escaped
+              and accent validated to #RRGGBB in resume-templates.ts). Avoids 8 sandboxed
+              about:blank iframes that trigger browser-extension "Blocked script execution"
+              console noise and reload on every change detection cycle.
             -->
-            <iframe
+            <div
               class="template-thumb__frame"
-              [srcdoc]="thumbnailDoc(key)"
-              sandbox=""
-              scrolling="no"
-              tabindex="-1"
-              title="{{ key }} template preview"
-              loading="lazy"
-            ></iframe>
+              [innerHTML]="thumbnails()[key]"
+              aria-hidden="true"
+            ></div>
           </div>
           <span class="template-thumb__name">{{ key }}</span>
         </button>
@@ -67,7 +64,11 @@ const TEMPLATE_KEYS = ['classic', 'modern', 'minimal', 'professional', 'tech', '
     .template-thumb__frame {
       position: absolute; top: 0; left: 0;
       width: 595px; height: 842px;
-      border: none;
+      background: #fff;
+      color: #111;
+      text-align: left;
+      overflow: hidden;
+      contain: layout style paint;
       transform: scale(0.1513);
       transform-origin: top left;
       pointer-events: none;
@@ -102,23 +103,15 @@ export class TemplateSelectorComponent {
   }));
 
   /**
-   * Build a complete HTML document string for the iframe's srcdoc.
-   * Each template renders in its own document scope — CSS cannot bleed
-   * between thumbnails or into the live preview.
+   * Memoized map of template thumbnails — only recalculates when `accent()` changes
+   * instead of re-rendering on every change-detection cycle.
    */
-  thumbnailDoc(template: string): SafeHtml {
-    const doc = { ...this.baseDoc(), template };
-    const body = renderTemplate(doc);
-    const fullDoc = `<!DOCTYPE html>
-<html>
-<head>
-<meta charset="utf-8">
-<style>
-  html, body { margin: 0; padding: 0; overflow: hidden; background: #fff; }
-</style>
-</head>
-<body>${body}</body>
-</html>`;
-    return this.sanitizer.bypassSecurityTrustHtml(fullDoc);
-  }
+  readonly thumbnails = computed<Record<string, SafeHtml>>(() => {
+    const base = this.baseDoc();
+    const map: Record<string, SafeHtml> = {};
+    for (const key of this.templates) {
+      map[key] = this.sanitizer.bypassSecurityTrustHtml(renderTemplate({ ...base, template: key }));
+    }
+    return map;
+  });
 }

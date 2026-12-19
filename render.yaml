@@ -22,12 +22,18 @@ services:
         value: Production
       - key: ConnectionStrings__Default
         sync: false              # Supabase Session pooler string
-      # Free testing default: NVIDIA NIM (https://build.nvidia.com — ~40 RPM free dev tier, no card needed)
-      # To switch later when investing in paid tier: change Ai__Provider to `groq` or `gemini`
-      # and replace the secret with `Ai__Groq__ApiKey` or `Ai__Gemini__ApiKey`.
+      # Multi-provider cloud AI failover chain (Sprint 2 Point #2):
+      # Primary: Google AI Studio Gemini 3.5 Flash-Lite → Failover 1: Groq → Failover 2: OpenRouter Free.
+      # Any 429/503/timeout trips a 2-minute circuit-breaker cooldown and shifts seamlessly.
       - key: Ai__Provider
-        value: nvidia
-      - key: Ai__Nvidia__ApiKey
+        value: gemini
+      - key: Ai__FallbackProviders
+        value: groq,openrouter
+      - key: Ai__Gemini__ApiKey
+        sync: false
+      - key: Ai__Groq__ApiKey
+        sync: false
+      - key: Ai__OpenRouter__ApiKey
         sync: false
       - key: Rag__Enabled
         value: "false"           # Enable only when Qdrant Cloud URL & API key are configured
@@ -57,17 +63,16 @@ services:
       # Google OAuth callback registered in Google Cloud Console:
       #   https://prepai-api-1za3.onrender.com/auth/google/callback
 
-  # ── Frontend (Angular, static site) ─────────────────────────────────────────
-  # Builds the browser bundle only (SSR output ignored) and injects the API URL
-  # into environments.prod.ts at build time from the API_BASE_URL env var.
+  # ── Frontend (Angular, pure static SPA) ─────────────────────────────────────
+  # Builds the browser bundle natively (`dist/portfolio-site/browser/index.html`)
+  # and injects the API URL into environments.prod.ts at build time.
   - type: web
     name: prepai-frontend
     runtime: static
     buildCommand: >
       cd frontend && npm ci &&
       sed -i "s#'/api'#'$API_BASE_URL'#" src/environments/environments.prod.ts &&
-      npm run build &&
-      (test -f dist/portfolio-site/browser/index.html || cp dist/portfolio-site/browser/index.csr.html dist/portfolio-site/browser/index.html)
+      npm run build
     staticPublishPath: ./frontend/dist/portfolio-site/browser
     envVars:
       - key: API_BASE_URL

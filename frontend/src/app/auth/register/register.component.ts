@@ -62,7 +62,9 @@ export class RegisterComponent extends CommonApp {
     this.authService.register({ name, email, password }).subscribe({
       next: () => {
         this.isLoading.set(false);
-        this.router.navigate(['/']);
+        const returnUrl = this.authService.sanitizeReturnUrl(this.route.snapshot.queryParamMap.get('returnUrl'));
+        this.authService.setPendingReturnUrl(null);
+        this.router.navigateByUrl(returnUrl ?? '/');
       },
       error: (err: any) => {
         this.isLoading.set(false);
@@ -74,7 +76,8 @@ export class RegisterComponent extends CommonApp {
   onGoogleSignUp(): void {
     this.isLoading.set(true);
     this.error.set(null);
-    this.authService.loginWithGoogle().subscribe({
+    const returnUrl = this.route.snapshot.queryParamMap.get('returnUrl');
+    this.authService.loginWithGoogle(returnUrl).subscribe({
       error: (err: any) => {
         this.isLoading.set(false);
         this.error.set(err?.message ?? 'Google sign-up failed.');

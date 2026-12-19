@@ -27,9 +27,9 @@ export interface FeatureFlagConfig {
 const FEATURE_FLAGS: Record<FeatureKey, FeatureFlagConfig> = {
   'core-analysis':  { released: true,  disabledBadge: 'Soon', previewBadge: 'Preview', description: 'Resume upload, role fit & focused assessment' },
   'mock-coding':    { released: true,  disabledBadge: 'Soon', previewBadge: 'Preview', description: 'Timed mock interview & Monaco coding arena' },
-  'resume-builder': { released: true,  disabledBadge: 'Soon', previewBadge: 'Preview', description: 'Visual resume editor & PDF/DOCX export' },
-  'insights':       { released: true,  disabledBadge: 'Soon', previewBadge: 'Preview', description: 'Readiness trends & weak questions to revisit' },
-  'prep-plan':      { released: false, disabledBadge: 'Soon', previewBadge: 'Preview', description: '4-week resume-based daily study plan (Sprint 2)' },
+  'resume-builder': { released: false, disabledBadge: 'Soon', previewBadge: 'Preview', description: 'Visual resume editor & PDF/DOCX export (Sprint 3)' },
+  'insights':       { released: false, disabledBadge: 'Soon', previewBadge: 'Preview', description: 'Interactive readiness trends & weak questions (Sprint 3)' },
+  'prep-plan':      { released: true,  disabledBadge: 'Soon', previewBadge: 'Preview', description: '4-week resume-based daily study plan (Sprint 2)' },
   'pricing':        { released: false, disabledBadge: 'Soon', previewBadge: 'Preview', description: 'One-time Interview Sprint Pass checkout (Post-Beta)' },
 };
 

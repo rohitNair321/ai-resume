@@ -2174,3 +2174,383 @@
   .sandbox-pulse, .sandbox-mini-loader { animation: none; }
   .sandbox-sample, .sandbox-launch { transition: none; }
 }
+
+// ── Point #4: Optional JD pill, Alternative Entry Strip & Guest Value Intro ───
+
+.optional-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+
+  .material-icons {
+    font-size: 0.95rem;
+  }
+
+  &--added {
+    border-color: color-mix(in srgb, var(--success) 40%, var(--border));
+    background: color-mix(in srgb, var(--success) 10%, var(--surface));
+    color: var(--success);
+  }
+}
+
+.entry-alt-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem 0.75rem;
+  margin-top: 1.1rem;
+  font-family: var(--font-ui);
+  font-size: 0.84rem;
+  color: var(--text-muted);
+}
+
+.entry-alt-bar__label {
+  font-weight: 500;
+}
+
+.entry-alt-bar__links {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+}
+
+.entry-alt-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.25rem 0.5rem;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--primary);
+  font-family: inherit;
+  font-size: 0.84rem;
+  font-weight: 600;
+  text-decoration: none;
+  cursor: pointer;
+  transition: background-color 150ms ease, color 150ms ease;
+
+  .material-icons {
+    font-size: 1rem;
+  }
+
+  &:hover {
+    background: color-mix(in srgb, var(--primary) 9%, transparent);
+    text-decoration: none;
+  }
+}
+
+.entry-alt-sep {
+  color: var(--border);
+  user-select: none;
+}
+
+.guest-intro {
+  margin-top: clamp(3rem, 7vh, 4.75rem);
+  padding-top: clamp(2.25rem, 5vh, 3.25rem);
+  border-top: 1px solid var(--border);
+}
+
+.guest-intro__head {
+  max-width: 680px;
+  margin: 0 auto 2rem;
+  text-align: center;
+
+  h2 {
+    margin: 0.65rem 0 0;
+    color: var(--text-primary);
+    font-family: var(--font-display);
+    font-size: clamp(1.45rem, 2.6vw, 1.95rem);
+    font-weight: 600;
+    letter-spacing: -0.03em;
+    line-height: 1.2;
+  }
+
+  p {
+    margin: 0.75rem 0 0;
+    color: var(--text-secondary);
+    font-family: var(--font-ui);
+    font-size: 0.96rem;
+    line-height: 1.6;
+  }
+}
+
+.guest-steps {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 1rem;
+  margin: 0 0 1.5rem;
+  padding: 0;
+  list-style: none;
+}
+
+.guest-step {
+  padding: 1.35rem 1.4rem;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-20);
+  box-shadow: var(--shadow-1);
+
+  h3 {
+    margin: 0.65rem 0 0.45rem;
+    color: var(--text-primary);
+    font-family: var(--font-display);
+    font-size: 1.02rem;
+    font-weight: 600;
+  }
+
+  p {
+    margin: 0;
+    color: var(--text-secondary);
+    font-family: var(--font-ui);
+    font-size: 0.85rem;
+    line-height: 1.55;
+  }
+}
+
+.guest-step__num {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0.22rem 0.55rem;
+  border-radius: var(--radius-pill);
+  background: color-mix(in srgb, var(--primary) 11%, var(--surface));
+  color: var(--primary);
+  font-family: var(--font-ui);
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+}
+
+.guest-pillars {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.9rem;
+}
+
+.guest-pillar {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.85rem;
+  padding: 1.1rem 1.2rem;
+  background: color-mix(in srgb, var(--surface-alt) 55%, var(--surface));
+  border: 1px solid var(--border);
+  border-radius: var(--radius-16, 16px);
+
+  h3 {
+    margin: 0 0 0.25rem;
+    color: var(--text-primary);
+    font-family: var(--font-ui);
+    font-size: 0.92rem;
+    font-weight: 600;
+  }
+
+  p {
+    margin: 0;
+    color: var(--text-secondary);
+    font-family: var(--font-ui);
+    font-size: 0.82rem;
+    line-height: 1.5;
+  }
+}
+
+.guest-pillar__icon {
+  display: grid;
+  width: 38px;
+  height: 38px;
+  flex: 0 0 auto;
+  place-items: center;
+  border-radius: 11px;
+  background: color-mix(in srgb, var(--primary) 10%, var(--surface));
+  color: var(--primary);
+  font-size: 1.2rem;
+}
+
+@media (max-width: 820px) {
+  .guest-steps {
+    grid-template-columns: 1fr;
+  }
+  .guest-pillars {
+    grid-template-columns: 1fr;
+  }
+}
+
+// ── Step B: Saved Resumes Reuse Box (Max 3 per user) ─────────────────────────
+
+.saved-resumes-box {
+  margin-top: 0.85rem;
+  padding: 0.75rem 0.85rem;
+  border-radius: 14px;
+  border: 1px solid var(--border);
+  background: var(--surface-alt);
+}
+
+.saved-resumes-box__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 0.55rem;
+  font-size: 0.76rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.saved-resumes-box__cap {
+  padding: 0.12rem 0.5rem;
+  border-radius: 999px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  font-size: 0.7rem;
+  color: var(--text-muted);
+
+  &--full {
+    border-color: color-mix(in srgb, var(--warning, #d97706) 45%, var(--border));
+    color: var(--warning, #d97706);
+  }
+}
+
+.saved-resumes-box__grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.55rem;
+
+  @media (max-width: 560px) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.saved-resume-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 0.35rem;
+  min-height: 92px;
+  padding: 0.55rem 0.62rem;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  cursor: pointer;
+  transition: border-color 140ms ease, background-color 140ms ease, transform 140ms ease, box-shadow 140ms ease;
+
+  &:hover {
+    border-color: var(--primary);
+    transform: translateY(-1px);
+    box-shadow: 0 6px 16px rgba(15, 23, 42, 0.08);
+    z-index: 20;
+
+    .saved-resume-card__tooltip {
+      opacity: 1;
+      visibility: visible;
+      transform: translateX(-50%) translateY(0);
+    }
+  }
+
+  &--active {
+    border-color: var(--primary);
+    background: color-mix(in srgb, var(--primary) 10%, var(--surface));
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--primary) 26%, transparent);
+  }
+}
+
+.saved-resume-card__top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.25rem;
+}
+
+.saved-resume-card__icon {
+  font-size: 1.15rem;
+  color: var(--primary);
+}
+
+.saved-resume-card__del {
+  display: grid;
+  width: 24px;
+  height: 24px;
+  place-items: center;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+
+  .material-icons { font-size: 0.96rem; }
+  &:hover {
+    color: var(--error, #dc2626);
+    background: color-mix(in srgb, var(--error, #dc2626) 11%, transparent);
+  }
+}
+
+.saved-resume-card__name {
+  font-size: 0.74rem;
+  font-weight: 600;
+  line-height: 1.28;
+  color: var(--text-primary);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  word-break: break-word;
+}
+
+.saved-resume-card__meta {
+  display: inline-block;
+  align-self: flex-start;
+  padding: 0.1rem 0.42rem;
+  border-radius: 999px;
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  font-size: 0.66rem;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.saved-resume-card__tooltip {
+  position: absolute;
+  left: 50%;
+  bottom: calc(100% + 8px);
+  transform: translateX(-50%) translateY(4px);
+  width: max-content;
+  max-width: 230px;
+  padding: 0.55rem 0.72rem;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  box-shadow: 0 12px 28px rgba(15, 23, 42, 0.22);
+  pointer-events: none;
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 140ms ease, transform 140ms ease, visibility 140ms ease;
+  z-index: 40;
+
+  strong {
+    display: block;
+    font-size: 0.75rem;
+    color: var(--text-primary);
+    word-break: break-word;
+    margin-bottom: 0.18rem;
+  }
+
+  p {
+    margin: 0.18rem 0 0;
+    font-size: 0.7rem;
+    line-height: 1.4;
+    color: var(--text-secondary);
+  }
+}
+
+.saved-resume-card__tip-role {
+  display: inline-block;
+  padding: 0.08rem 0.4rem;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--primary) 12%, var(--surface));
+  color: var(--primary);
+  font-size: 0.65rem;
+  font-weight: 700;
+  text-transform: capitalize;
+}

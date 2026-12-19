@@ -7,20 +7,12 @@
     </button>
     <div>
       <h1 class="settings-title">Your account</h1>
-      <p class="settings-subtitle">Profile, security, and plan in one place.</p>
+      <p class="settings-subtitle">Profile, security, appearance, and privacy controls.</p>
     </div>
   </div>
 
-  <!-- Search -->
-  <input
-    class="search-bar"
-    type="text"
-    placeholder="Search settings…"
-    [ngModel]="searchQuery()"
-    (ngModelChange)="searchQuery.set($event)">
-
-  <!-- ── Plan & billing ───────────────────────────────────────────────── -->
-  @if (matchesSearch('billing plan subscription upgrade usage pricing pro premium')) {
+  <!-- ── Plan & billing (gated by pricing feature flag: Admin preview / Post-Beta) ─ -->
+  @if (featureFlags.canAccess('pricing')) {
     <app-billing-card></app-billing-card>
   }
 
@@ -37,7 +29,6 @@
   }
 
   <!-- ── Account ─────────────────────────────────────────────────────── -->
-  @if (matchesSearch('account name username email password provider')) {
   <div class="settings-card">
     <div class="settings-card__header">
       <span class="material-icons">person</span>
@@ -115,10 +106,9 @@
     </div>
     }
   </div>
-  }
 
   <!-- ── Security (Change Password) ──────────────────────────────────── -->
-  @if (matchesSearch('security password change current new confirm') && provider() === 'email') {
+  @if (provider() === 'email') {
   <div class="settings-card">
     <div class="settings-card__header">
       <span class="material-icons">lock</span>
@@ -262,7 +252,6 @@
   }
 
   <!-- ── Appearance ───────────────────────────────────────────────────── -->
-  @if (matchesSearch('appearance theme dark light language navigation')) {
   <div class="settings-card">
     <div class="settings-card__header">
       <span class="material-icons">palette</span>
@@ -289,36 +278,20 @@
       </div>
     </div>
 
-    <!-- Navigation placement -->
-    <div class="settings-row">
-      <div class="settings-row__label">
-        Navigation placement
-        <span class="settings-row__hint">Where profile, theme toggle, and login are shown</span>
-      </div>
-      <div class="chip-group">
-        @for (opt of [{v:'sidebar',l:'Sidebar'},{v:'topbar',l:'Top bar'}]; track opt.v) {
-          <button class="chip" [class.chip--active]="navPlacement() === opt.v"
-            (click)="setNavPlacement(opt.v)">{{ opt.l }}</button>
-        }
-      </div>
-    </div>
-
     <!-- Language -->
     <div class="settings-row">
-      <label class="settings-row__label" for="lang">
+      <label class="settings-row__label">
         Language
         <span class="settings-row__hint">Used for cover letters and AI output</span>
       </label>
-      <div class="settings-row__input-group">
-        <select
-          id="lang"
-          class="settings-select"
-          [ngModel]="language()"
-          (ngModelChange)="language.set($event)">
-          @for (l of LANGUAGES; track l.value) {
-            <option [value]="l.value">{{ l.label }}</option>
-          }
-        </select>
+      <div class="settings-row__select-group">
+        <app-select
+          [options]="LANGUAGES"
+          [value]="language()"
+          (valueChange)="language.set($event)"
+          leadingIcon="translate"
+          placeholder="Select language">
+        </app-select>
         <button class="btn-save" [disabled]="isSavingLang()" (click)="saveLanguage()">
           @if (isSavingLang()) { <span class="material-icons spinning">sync</span> }
           @else { Save }
@@ -326,77 +299,8 @@
       </div>
     </div>
   </div>
-  }
-
-  <!-- ── AI Preferences ──────────────────────────────────────────────── -->
-  @if (matchesSearch('ai preferences questions difficulty model ollama')) {
-  <div class="settings-card">
-    <div class="settings-card__header">
-      <span class="material-icons">smart_toy</span>
-      AI Preferences
-    </div>
-
-    <!-- Question count slider -->
-    <div class="settings-row settings-row--col">
-      <div class="settings-row__label">
-        Questions per analysis
-        <span class="settings-row__hint">{{ questionCount() }} questions</span>
-      </div>
-      <input
-        type="range"
-        class="settings-slider"
-        min="10" max="24" step="1"
-        [ngModel]="questionCount()"
-        (ngModelChange)="questionCount.set(+$event)">
-      <div class="slider-labels">
-        <span>10</span><span>24</span>
-      </div>
-    </div>
-
-    <!-- Difficulty chips -->
-    <div class="settings-row">
-      <span class="settings-row__label">Default difficulty</span>
-      <div class="chip-group">
-        @for (d of ['easy','mixed','hard']; track d) {
-          <button
-            class="chip"
-            [class.chip--active]="difficulty() === d"
-            (click)="difficulty.set(d)">
-            {{ d | titlecase }}
-          </button>
-        }
-      </div>
-    </div>
-
-    <!-- AI Model -->
-    <div class="settings-row settings-row--col">
-      <span class="settings-row__label">AI model</span>
-      <div class="radio-group">
-        @for (m of AI_MODELS; track m.value) {
-          <label class="radio-option">
-            <input type="radio" [value]="m.value" [ngModel]="aiModel()" (ngModelChange)="aiModel.set($event)">
-            <span>{{ m.label }}</span>
-          </label>
-        }
-      </div>
-    </div>
-
-    <div class="settings-info-box">
-      <span class="material-icons">lock</span>
-      All AI runs locally on your machine via Ollama. Your resume never leaves your device.
-    </div>
-
-    <div class="settings-row__actions">
-      <button class="btn-primary" [disabled]="isSavingAi()" (click)="saveAiPrefs()">
-        @if (aiSaved()) { <span class="material-icons">check</span> Saved }
-        @else { Save preferences }
-      </button>
-    </div>
-  </div>
-  }
 
   <!-- ── Privacy & Data ──────────────────────────────────────────────── -->
-  @if (matchesSearch('privacy data delete account danger')) {
   <div class="settings-card">
     <div class="settings-card__header">
       <span class="material-icons">security</span>
@@ -411,14 +315,6 @@
       <button class="btn-outline" [disabled]="isExporting()" (click)="downloadData()">
         {{ isExporting() ? 'Preparing…' : 'Download' }}
       </button>
-    </div>
-
-    <div class="settings-row">
-      <div class="settings-row__label">
-        Delete all analyses
-        <span class="settings-row__hint">Clears all pipeline sessions and interview history</span>
-      </div>
-      <button class="btn-outline btn-outline--danger" disabled title="Coming soon">Coming soon</button>
     </div>
 
     <!-- Danger zone -->
@@ -452,6 +348,5 @@
       }
     </div>
   </div>
-  }
 
 </div>
