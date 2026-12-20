@@ -19,25 +19,19 @@ export class AppComponent extends CommonApp {
   }
 
   ngOnInit() {
-    // After Google OAuth callback the backend redirects to /?auth=success.
-    // initiateApp() will restore the session cookie set by the callback.
-    // Then clean the param from the URL so it doesn't persist on reload.
+    // Session restoration & Google OAuth code exchange already ran inside provideAppInitializer
+    // (avoiding a duplicate GET /auth/init call on every page load).
     const params = new URLSearchParams(window.location.search);
-    const isOAuthReturn = params.get('auth') === 'success';
+    if (params.has('auth')) {
+      const cleanUrl = window.location.pathname + window.location.hash;
+      window.history.replaceState({}, '', cleanUrl);
+    }
 
-    this.authService.initiateApp().subscribe((res) => {
-      if (isOAuthReturn) {
-        // Remove ?auth=success from the URL without triggering a reload
-        const cleanUrl = window.location.pathname + window.location.hash;
-        window.history.replaceState({}, '', cleanUrl);
-
-        if (res?.authenticated) {
-          const returnUrl = this.authService.consumePendingReturnUrl();
-          if (returnUrl) {
-            this.router.navigateByUrl(returnUrl, { replaceUrl: true });
-          }
-        }
+    if (this.authService.role() === 'USER') {
+      const returnUrl = this.authService.consumePendingReturnUrl();
+      if (returnUrl) {
+        this.router.navigateByUrl(returnUrl, { replaceUrl: true });
       }
-    });
+    }
   }
 }

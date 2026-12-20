@@ -43,9 +43,19 @@ export const appConfig: ApplicationConfig = {
       CardModule,
       DialogModule
     ),
-    // Restore user session before Angular activates routes (prevents cold-load auth flash)
+    // Restore user session (or redeem one-time Google OAuth code) before Angular activates routes.
+    // Works reliably on both desktop cookies AND mobile browsers that block cross-site cookies!
     provideAppInitializer(() => {
       const auth = inject(AuthService);
+      if (typeof window !== 'undefined') {
+        const params = new URLSearchParams(window.location.search);
+        const oauthCode = params.get('auth') === 'success' ? params.get('code') : null;
+        if (oauthCode) {
+          const cleanUrl = window.location.pathname + window.location.hash;
+          window.history.replaceState({}, '', cleanUrl);
+          return firstValueFrom(auth.exchangeOAuthCode(oauthCode).pipe(catchError(() => of(null))));
+        }
+      }
       return firstValueFrom(auth.initiateApp().pipe(catchError(() => of(null))));
     }),
   ],

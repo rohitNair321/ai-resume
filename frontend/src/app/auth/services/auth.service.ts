@@ -127,8 +127,25 @@ export class AuthService {
   }
 
   /**
+   * Redeems a single-use 60-second Google OAuth exchange code for the authenticated
+   * session token + user profile so mobile browsers that drop cross-site cookies
+   * (iOS Safari / iOS Chrome WebKit / Brave) stay signed in reliably.
+   */
+  exchangeOAuthCode(code: string): Observable<any> {
+    return this.http.post<any>(`${this.apiV1BaseUrl}/exchange`, { code }, this.httpOptions).pipe(
+      map((res: any) => {
+        if (res?.authenticated && res?.user) {
+          this.applyAuthState({ token: res.token, user: res.user });
+        }
+        return res;
+      }),
+      catchError(() => this.initiateApp())
+    );
+  }
+
+  /**
    * Initialize app on startup to restore session from backend.
-   * Backend returns { authenticated: boolean, user: UserDto | null }.
+   * Backend returns { authenticated: boolean, user: UserDto | null, guestToken?: string }.
    */
   initiateApp(): Observable<any> {
     return this.http.get<any>(`${this.apiV1BaseUrl}/init`, this.httpOptions).pipe(
@@ -153,6 +170,14 @@ export class AuthService {
           this.user.set(null);
           this.role.set(null);
           this.appService.setRole(null);
+          // Keep mobile guest session token in Bearer storage so guest quotas & resume migration work on iOS/mobile
+          if (res?.guestToken) {
+            this.token.set(res.guestToken);
+            this.localStorageService.setItem('auth_token', res.guestToken);
+          } else {
+            this.token.set(null);
+            this.localStorageService.removeItem('auth_token');
+          }
         }
         return res;
       }),
