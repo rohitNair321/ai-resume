@@ -34,6 +34,26 @@ public class SessionService
     private static string GenerateToken()
         => Convert.ToHexString(RandomNumberGenerator.GetBytes(32)).ToLowerInvariant();
 
+    /// <summary>
+    /// Reads the session token cookie-first, falling back to `Authorization: Bearer <token>`
+    /// for mobile browsers (iOS Safari / iOS Chrome WebKit / Brave) that block cross-site
+    /// third-party cookies on XHR across separate `.onrender.com` origins.
+    /// </summary>
+    public static string? ReadToken(HttpRequest req)
+    {
+        var cookie = req.Cookies[CookieName];
+        if (!string.IsNullOrWhiteSpace(cookie)) return cookie.Trim();
+
+        var auth = req.Headers.Authorization.ToString();
+        if (auth.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase))
+        {
+            var bearer = auth["Bearer ".Length..].Trim();
+            if (bearer.Length is >= 16 and <= 128) return bearer;
+        }
+
+        return null;
+    }
+
     // ── Create a guest session and set the cookie ────────────────────────────
 
     public async Task<string> CreateGuestSession(HttpResponse res)
@@ -47,12 +67,19 @@ public class SessionService
         return session.Token;
     }
 
-    // ── Read session from cookie ─────────────────────────────────────────────
+    // ── Read session from cookie or Bearer fallback ──────────────────────────
 
     public async Task<Session?> GetSession(HttpRequest req)
     {
-        var token = req.Cookies[CookieName];
+        var token = ReadToken(req);
         if (string.IsNullOrEmpty(token)) return null;
+
+        return await GetSessionByToken(token);
+    }
+
+    public async Task<Session?> GetSessionByToken(string token)
+    {
+        if (string.IsNullOrWhiteSpace(token)) return null;
 
         var session = await _db.Sessions
             .Include(s => s.User)
@@ -61,6 +88,9 @@ public class SessionService
         if (session == null || session.ExpiresAt < DateTime.UtcNow) return null;
         return session;
     }
+
+    public void RefreshAuthCookie(HttpResponse res, string token)
+        => SetCookie(res, token, AuthTtl);
 
     // ── Get or create — used on every pipeline call ──────────────────────────
 
@@ -75,7 +105,7 @@ public class SessionService
 
     // ── Upgrade guest session to authenticated user ──────────────────────────
 
-    public async Task UpgradeSession(string token, string userId, HttpResponse res)
+    public async Task<string> UpgradeSession(string token, string userId, HttpResponse res)
     {
         var session = await _db.Sessions.FirstOrDefaultAsync(s => s.Token == token);
         var newToken = GenerateToken();
@@ -95,7 +125,7 @@ public class SessionService
 
             SetCookie(res, newToken, AuthTtl);
             _logger.LogInformation("[Session] minted fresh auth session -> userId={UserId}", userId);
-            return;
+            return newToken;
         }
 
         // Rotate token in place so any pre-auth fixated cookie becomes invalid immediately.
@@ -131,13 +161,14 @@ public class SessionService
 
         SetCookie(res, newToken, AuthTtl);
         _logger.LogInformation("[Session] upgraded + rotated token -> userId={UserId}", userId);
+        return newToken;
     }
 
     // ── Invalidate session (logout) ──────────────────────────────────────────
 
     public async Task Invalidate(HttpRequest req, HttpResponse res)
     {
-        var token = req.Cookies[CookieName];
+        var token = ReadToken(req);
         if (!string.IsNullOrEmpty(token))
         {
             await _db.Sessions.Where(s => s.Token == token).ExecuteDeleteAsync();

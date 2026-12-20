@@ -1,9 +1,11 @@
 using System.ComponentModel.DataAnnotations;
 using System.Security.Claims;
+using System.Security.Cryptography;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Google;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.Extensions.Caching.Memory;
 using ResumeAnalyzer.Api.Data;
 
 namespace ResumeAnalyzer.Api.Modules.Auth;
@@ -39,6 +41,11 @@ public class ResetPasswordDto
     [Required, MinLength(6)] public string Password { get; set; } = "";
 }
 
+public class OAuthExchangeDto
+{
+    [Required, MinLength(16), MaxLength(128)] public string Code { get; set; } = "";
+}
+
 [ApiController]
 [Route("auth")]
 public class AuthController : ControllerBase
@@ -46,12 +53,18 @@ public class AuthController : ControllerBase
     private readonly AuthService _authService;
     private readonly SessionService _sessionService;
     private readonly IConfiguration _config;
+    private readonly IMemoryCache _cache;
 
-    public AuthController(AuthService authService, SessionService sessionService, IConfiguration config)
+    public AuthController(
+        AuthService authService,
+        SessionService sessionService,
+        IConfiguration config,
+        IMemoryCache cache)
     {
         _authService = authService;
         _sessionService = sessionService;
         _config = config;
+        _cache = cache;
     }
 
     private static object FullUserShape(User user) => new
@@ -69,17 +82,17 @@ public class AuthController : ControllerBase
         createdAt = user.CreatedAt,
     };
 
-    private async Task UpgradeOrCreateSession(User user)
+    private async Task<string> UpgradeOrCreateSession(User user)
     {
-        var token = Request.Cookies[SessionService.CookieName];
+        var token = SessionService.ReadToken(Request);
         if (!string.IsNullOrEmpty(token))
         {
-            await _sessionService.UpgradeSession(token, user.Id, Response);
+            return await _sessionService.UpgradeSession(token, user.Id, Response);
         }
         else
         {
             var guestToken = await _sessionService.CreateGuestSession(Response);
-            await _sessionService.UpgradeSession(guestToken, user.Id, Response);
+            return await _sessionService.UpgradeSession(guestToken, user.Id, Response);
         }
     }
 
@@ -90,8 +103,8 @@ public class AuthController : ControllerBase
     public async Task<IActionResult> Register([FromBody] RegisterDto dto)
     {
         var user = await _authService.Register(dto.Email, dto.Password, dto.Name);
-        await UpgradeOrCreateSession(user);
-        return StatusCode(201, new { data = FullUserShape(user), message = "Registration successful" });
+        var sessionToken = await UpgradeOrCreateSession(user);
+        return StatusCode(201, new { data = new { user = FullUserShape(user), token = sessionToken }, message = "Registration successful" });
     }
 
     // ── Email/Password Login ─────────────────────────────────────────────────
@@ -101,8 +114,8 @@ public class AuthController : ControllerBase
     public async Task<IActionResult> Login([FromBody] LoginDto dto)
     {
         var user = await _authService.ValidatePassword(dto.Email, dto.Password);
-        await UpgradeOrCreateSession(user);
-        return Ok(new { data = FullUserShape(user), message = "Login successful" });
+        var sessionToken = await UpgradeOrCreateSession(user);
+        return Ok(new { data = new { user = FullUserShape(user), token = sessionToken }, message = "Login successful" });
     }
 
     // ── Google OAuth ─────────────────────────────────────────────────────────
@@ -142,10 +155,50 @@ public class AuthController : ControllerBase
 
         var user = await _authService.FindOrCreateUser(new OAuthProfile(email, name, picture, "google"));
 
-        await UpgradeOrCreateSession(user);
+        var sessionToken = await UpgradeOrCreateSession(user);
         await HttpContext.SignOutAsync("External");
 
-        return Redirect($"{frontendUrl}/?auth=success");
+        // Mint a single-use 60-second exchange code so mobile browsers that drop
+        // cross-site cookies (iOS Safari / iOS Chrome WebKit) can safely obtain their
+        // session token over POST /auth/exchange without ever placing the token in a URL.
+        var exchangeCode = Convert.ToHexString(RandomNumberGenerator.GetBytes(32)).ToLowerInvariant();
+        _cache.Set($"oauth:code:{exchangeCode}", sessionToken, TimeSpan.FromSeconds(60));
+
+        return Redirect($"{frontendUrl}/?auth=success&code={exchangeCode}");
+    }
+
+    /// <summary>
+    /// POST /auth/exchange — redeems a single-use 60-second Google OAuth exchange code
+    /// for the authenticated session token + user profile (supports mobile browsers that
+    /// block third-party cookies across separate frontend/API origins).
+    /// </summary>
+    [HttpPost("exchange")]
+    [EnableRateLimiting("auth")]
+    public async Task<IActionResult> ExchangeOAuthCode([FromBody] OAuthExchangeDto dto)
+    {
+        var key = $"oauth:code:{dto.Code.Trim()}";
+        if (!_cache.TryGetValue(key, out string? sessionToken) || string.IsNullOrEmpty(sessionToken))
+        {
+            return Unauthorized(new { authenticated = false, message = "Login code expired or already used. Please sign in again." });
+        }
+
+        // Strict single-use: burn code immediately on first read
+        _cache.Remove(key);
+
+        var session = await _sessionService.GetSessionByToken(sessionToken);
+        if (session?.User == null || string.Equals(session.User.Role, "BANNED", StringComparison.OrdinalIgnoreCase))
+        {
+            return Unauthorized(new { authenticated = false, message = "Session unavailable." });
+        }
+
+        _sessionService.RefreshAuthCookie(Response, sessionToken);
+
+        return Ok(new
+        {
+            authenticated = true,
+            token = sessionToken,
+            user = FullUserShape(session.User),
+        });
     }
 
     // ── Initialize App / Get Current Session ─────────────────────────────────
@@ -154,11 +207,13 @@ public class AuthController : ControllerBase
     public async Task<IActionResult> Init()
     {
         var session = await _sessionService.GetOrCreate(Request, Response);
+        var isAuthenticated = session?.UserId != null;
 
         return Ok(new
         {
-            authenticated = session?.UserId != null,
+            authenticated = isAuthenticated,
             user = session?.User != null ? FullUserShape(session.User) : null,
+            guestToken = !isAuthenticated ? session?.Token : null,
         });
     }
 
