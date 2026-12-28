@@ -93,7 +93,7 @@ builder.Services.Configure<ForwardedHeadersOptions>(options =>
     options.KnownProxies.Clear();
 });
 
-// ── Rate limiting — global 60/min; auth 10/min; forgot-password 5/min ─────────
+// ── Rate limiting — global 60/min; ai 12/min; auth 10/min; forgot-password 5/min ─
 builder.Services.AddRateLimiter(options =>
 {
     options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
@@ -102,6 +102,12 @@ builder.Services.AddRateLimiter(options =>
         RateLimitPartition.GetFixedWindowLimiter(
             ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown",
             _ => new FixedWindowRateLimiterOptions { PermitLimit = 60, Window = TimeSpan.FromMinutes(1) }));
+
+    // Dedicated tighter bucket for LLM-backed endpoints (12/min per IP: handles 2–3 users on shared office/college Wi-Fi while blocking spam)
+    options.AddPolicy("ai", ctx =>
+        RateLimitPartition.GetFixedWindowLimiter(
+            ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+            _ => new FixedWindowRateLimiterOptions { PermitLimit = 12, Window = TimeSpan.FromMinutes(1) }));
 
     options.AddPolicy("auth", ctx =>
         RateLimitPartition.GetFixedWindowLimiter(
@@ -115,9 +121,13 @@ builder.Services.AddRateLimiter(options =>
 
     options.OnRejected = async (context, token) =>
     {
+        var retrySeconds = context.Lease.TryGetMetadata(MetadataName.RetryAfter, out var retryAfter)
+            ? Math.Max(1, (int)Math.Ceiling(retryAfter.TotalSeconds))
+            : 60;
+        context.HttpContext.Response.Headers.RetryAfter = retrySeconds.ToString();
         context.HttpContext.Response.ContentType = "application/json";
         await context.HttpContext.Response.WriteAsync(
-            "{\"statusCode\":429,\"message\":\"ThrottlerException: Too Many Requests\",\"error\":\"Too Many Requests\"}",
+            "{\"statusCode\":429,\"message\":\"You're sending requests a bit too fast — please wait a minute and try again.\",\"error\":\"Too Many Requests\"}",
             token);
     };
 });
@@ -169,7 +179,8 @@ builder.Services.AddCors(options =>
         .WithOrigins(corsOrigins)
         .AllowCredentials()
         .WithMethods("GET", "HEAD", "PUT", "PATCH", "POST", "DELETE", "OPTIONS")
-        .WithHeaders("Content-Type", "Authorization", "Accept"));
+        .WithHeaders("Content-Type", "Authorization", "Accept")
+        .WithExposedHeaders("Retry-After"));
 });
 
 // ── Swagger ───────────────────────────────────────────────────────────────────
@@ -246,8 +257,11 @@ if (app.Configuration.GetValue("Database:AutoMigrate", true))
 }
 
 // ── Pipeline ──────────────────────────────────────────────────────────────────
-app.UseForwardedHeaders();                      // must run before logging, rate limiting, and OAuth
+app.UseForwardedHeaders();                      // must run before logging, CORS, rate limiting, and OAuth
 app.UseMiddleware<RequestLoggingMiddleware>();  // outermost: correlation scope wraps everything
+// Register CORS before error handling & rate limiting so 4xx/429/5xx responses always carry
+// Access-Control-Allow-Origin instead of being masked as opaque browser "CORS error" failures.
+app.UseCors();
 app.UseMiddleware<ErrorHandlingMiddleware>();
 
 if (app.Environment.IsDevelopment())
@@ -269,7 +283,6 @@ if (storageProvider.Equals("local", StringComparison.OrdinalIgnoreCase))
     });
 }
 
-app.UseCors();
 app.UseRateLimiter();
 app.UseAuthentication();
 app.UseAuthorization();

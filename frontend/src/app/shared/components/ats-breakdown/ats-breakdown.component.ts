@@ -64,7 +64,8 @@ export class AtsBreakdownComponent extends CommonApp implements OnChanges {
   });
 
   readonly sectionList = computed(() => {
-    const s = this.result()?.sections ?? {};
+    const s = this.result()?.sections;
+    if (!s || typeof s !== 'object' || Array.isArray(s)) return [];
     return Object.entries(s).map(([name, found]) => ({ name, found }));
   });
 

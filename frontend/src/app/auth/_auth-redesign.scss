@@ -83,6 +83,12 @@
 :host .auth-footer { color: var(--text-secondary); }
 :host .auth-error { border-radius: var(--radius-8, 8px); }
 
+@media (max-width: 768px) {
+  :host .form-field input {
+    font-size: 16px;
+  }
+}
+
 @media (max-width: 600px) {
   :host .auth-shell { padding: 0.75rem; }
   :host .auth-panel--form { min-height: calc(100dvh - 1.5rem); padding: 0.75rem 0; }

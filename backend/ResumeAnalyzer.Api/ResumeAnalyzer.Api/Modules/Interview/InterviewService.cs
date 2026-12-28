@@ -62,51 +62,90 @@ public class InterviewService
     }
 
     /// <summary>
-    /// Cryptographically shuffles a 4-option MCQ's options array using Fisher-Yates
-    /// and remaps both `correctOptionIndex` and `correctOptionIndices` so the LLM's
-    /// position bias (often placing the right answer at index 0) is eliminated.
+    /// Deduplicates and cryptographically shuffles a 4-option MCQ's options array using Fisher-Yates
+    /// and remaps both <c>correctOptionIndex</c> and <c>correctOptionIndices</c> so LLM option
+    /// duplicates and position bias (often placing the right answer at index 0) are eliminated.
     /// </summary>
     public static void ShuffleQuestionOptions(JsonObject question, Func<int, int>? nextInt = null)
     {
         if (question["options"] is not JsonArray options || options.Count < 2) return;
 
-        var items = options.Select(o => o?.ToString() ?? "").ToList();
+        var rawItems = options.Select(optionNode => optionNode?.ToString()?.Trim() ?? "").ToList();
         var correctSet = new HashSet<int>();
 
         if (question["correctOptionIndices"] is JsonArray multiArr && multiArr.Count > 0)
         {
-            foreach (var node in multiArr)
-                if (node is JsonValue v && v.TryGetValue<int>(out var idx) && idx >= 0 && idx < items.Count)
+            foreach (var indexNode in multiArr)
+                if (indexNode is JsonValue indexVal && indexVal.TryGetValue<int>(out var idx) && idx >= 0 && idx < rawItems.Count)
                     correctSet.Add(idx);
         }
         if (correctSet.Count == 0 && question["correctOptionIndex"] is JsonValue singleVal &&
-            singleVal.TryGetValue<int>(out var singleIdx) && singleIdx >= 0 && singleIdx < items.Count)
+            singleVal.TryGetValue<int>(out var singleIdx) && singleIdx >= 0 && singleIdx < rawItems.Count)
         {
             correctSet.Add(singleIdx);
         }
 
-        // Pair each option with whether it is correct, then Fisher-Yates shuffle
-        var paired = items.Select((text, idx) => (text, isCorrect: correctSet.Contains(idx))).ToList();
-        var rng = nextInt ?? (max => RandomNumberGenerator.GetInt32(max));
-        for (var i = paired.Count - 1; i > 0; i--)
+        // Deduplicate visually identical option strings while preserving correctness flags
+        var paired = new List<(string text, bool isCorrect)>();
+        var seenIndexBySignature = new Dictionary<string, int>(StringComparer.Ordinal);
+        for (var idx = 0; idx < rawItems.Count; idx++)
         {
-            var j = rng(i + 1);
-            (paired[i], paired[j]) = (paired[j], paired[i]);
+            var optionText = rawItems[idx];
+            if (optionText.Length == 0) continue;
+            var signature = string.Join(' ',
+                optionText.Replace("->", "→", StringComparison.Ordinal)
+                          .Replace("=>", "→", StringComparison.Ordinal)
+                          .Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))
+                .ToLowerInvariant();
+
+            if (seenIndexBySignature.TryGetValue(signature, out var existingIdx))
+            {
+                if (correctSet.Contains(idx))
+                    paired[existingIdx] = (paired[existingIdx].text, true);
+                continue;
+            }
+
+            seenIndexBySignature[signature] = paired.Count;
+            paired.Add((optionText, correctSet.Contains(idx)));
+        }
+
+        if (paired.Count < 2) return;
+
+        var rng = nextInt ?? (max => RandomNumberGenerator.GetInt32(max));
+        for (var index = paired.Count - 1; index > 0; index--)
+        {
+            var swapIndex = rng(index + 1);
+            (paired[index], paired[swapIndex]) = (paired[swapIndex], paired[index]);
         }
 
         var shuffledOptions = new JsonArray();
         var newCorrectIndices = new List<int>();
-        for (var i = 0; i < paired.Count; i++)
+        for (var index = 0; index < paired.Count; index++)
         {
-            shuffledOptions.Add(paired[i].text);
-            if (paired[i].isCorrect) newCorrectIndices.Add(i);
+            shuffledOptions.Add(paired[index].text);
+            if (paired[index].isCorrect) newCorrectIndices.Add(index);
         }
 
         question["options"] = shuffledOptions;
         question["correctOptionIndices"] = new JsonArray(
             newCorrectIndices.Select(idx => (JsonNode)JsonValue.Create(idx)!).ToArray());
         question["correctOptionIndex"] = newCorrectIndices.Count > 0 ? newCorrectIndices[0] : -1;
+
+        // If deduplication collapsed a multi-select question down to fewer than 2 correct options,
+        // downgrade its questionType to "single" so UI checkboxes and grading remain consistent.
+        if (string.Equals(question["questionType"]?.ToString(), "multi", StringComparison.OrdinalIgnoreCase)
+            && newCorrectIndices.Count < 2)
+        {
+            question["questionType"] = "single";
+        }
     }
+
+    /// <summary>
+    /// Validates a selected MCQ option index against the actual deduplicated option count
+    /// (supporting 2–4 unique options instead of assuming a rigid 4-option array).
+    /// </summary>
+    public static bool IsValidOptionSelection(JsonArray? options, int selectedOptionIndex) =>
+        options != null && options.Count >= 2 && selectedOptionIndex >= 0 && selectedOptionIndex < options.Count;
 
     public static (double score, bool isCorrect, string feedback) GradeObjectiveQuestion(
         string questionType,
@@ -257,17 +296,19 @@ public class InterviewService
         (!string.IsNullOrWhiteSpace(userId) && ownerUserId == userId) ||
         (string.IsNullOrWhiteSpace(userId) && !string.IsNullOrWhiteSpace(sessionId) && ownerSessionId == sessionId);
 
+    /// <summary>
+    /// Generates resume-grounded assessment questions (mixed single-choice, multi-select, and written).
+    /// Verifies strict resume ownership (IDOR) and falls back to persisted resume skills if the caller
+    /// omitted a skill list (e.g. on-demand retry from a saved analysis report).
+    /// </summary>
     public async Task<GenerateQuestionsResult> GenerateQuestions(
-        List<string> skills,
+        List<string>? skills,
         int? count = null,
         string? difficulty = null,
         string? resumeId = null,
         string? sessionId = null,
         string? userId = null)
     {
-        if (skills == null || skills.Count == 0)
-            throw new BadRequestException("At least one skill is required");
-
         // ── Enforce count rules ───────────────────────────────────────────────
         var requestedCount = count ?? QuestionDefaults.BaseCount;
         if (requestedCount > QuestionDefaults.AbsoluteMax)
@@ -278,7 +319,6 @@ public class InterviewService
         }
 
         difficulty ??= "mixed";
-        var cleanSkills = skills.Where(s => !string.IsNullOrWhiteSpace(s) && s.Trim().Length > 1).ToList();
 
         if (string.IsNullOrWhiteSpace(resumeId))
             throw new BadRequestException("ResumeId is required to generate resume-grounded questions");
@@ -288,6 +328,20 @@ public class InterviewService
             throw new ForbiddenException();
         if (string.IsNullOrWhiteSpace(resume.RawText))
             throw new BadRequestException("Resume has no parsed text for question generation");
+
+        var rawSkills = (skills != null && skills.Count > 0)
+            ? skills
+            : JsonUtil.StringList(resume.Skills);
+        var cleanSkills = rawSkills
+            .Select(skill => ResumeModule.ResumeService.Sanitize(skill ?? "").Trim())
+            .Where(skill => skill.Length > 1)
+            .Select(skill => skill.Length > 80 ? skill[..80] : skill)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .Take(40)
+            .ToList();
+
+        if (cleanSkills.Count == 0)
+            throw new BadRequestException("At least one skill is required");
 
         _logger.LogInformation("[Interview] generating {Count} questions for skills: {Skills}",
             requestedCount, string.Join(", ", cleanSkills));
@@ -317,15 +371,14 @@ RULES
 3. Provide 2-3 concrete evaluation criteria that indicate real production experience.
 4. Keep each question tied to its targetSkill and the cited sourceClaim.
 5. Use only easy, medium, or hard as difficulty.
-6. Vary questionType across the set for realistic assessment:
-   - Most questions (~65%): ""single"" (single-choice radio; exactly 4 distinct options, 1 accurate option in correctOptionIndex and correctOptionIndices: [idx]).
-   - ~25% of questions: ""multi"" (select-all-that-apply checkboxes; exactly 4 distinct options where exactly 2 options are accurate, listed in correctOptionIndices e.g. [1, 3], and correctOptionIndex set to the first correct index).
-   - 1 question (when count >= 4): ""text"" (short structured written scenario; still include 4 short placeholder strings in options and correctOptionIndex: 0 to satisfy schema — the server clears options for text questions so the candidate answers in free text graded against evaluationCriteria).
+6. Vary questionType across the set for realistic objective assessment (NO written/free-text questions):
+   - ~75% of questions (e.g., 6 of 8): ""single"" (single-choice radio; exactly 4 distinct options, 1 accurate option in correctOptionIndex and correctOptionIndices: [idx]).
+   - ~25% of questions (e.g., 2 of 8): ""multi"" (select-all-that-apply checkboxes; exactly 4 distinct options where exactly 2 options are accurate, listed in correctOptionIndices e.g. [1, 3], and correctOptionIndex set to the first correct index).
 7. Do not put the correct option in the same index across questions.
 
 FORMAT (RCTF)
 Return only a JSON object with a questions array and skillsCovered array. Each question object must contain:
-questionType (""single""|""multi""|""text""), category (string), difficulty (string), targetSkill (string), questionText (string), sourceClaim (string), evaluationCriteria (array of strings), options (array of four strings), correctOptionIndex (integer 0-3), correctOptionIndices (array of integers 0-3).
+questionType (""single""|""multi""), category (string), difficulty (string), targetSkill (string), questionText (string), sourceClaim (string), evaluationCriteria (array of strings), options (array of four strings), correctOptionIndex (integer 0-3), correctOptionIndices (array of integers 0-3).
 No markdown fences or conversational text.
 {{
   ""questions"": [
@@ -345,42 +398,37 @@ No markdown fences or conversational text.
         var questions = result?["questions"] as JsonArray ?? new JsonArray();
 
         // Keep the existing interview-session contract while retaining questionText,
-        // supporting single/multi/text types, and cryptographically shuffling MCQ options.
+        // supporting single/multi/text types, deduplicating options, and cryptographically shuffling MCQs.
+        var validQuestions = new JsonArray();
         for (var i = 0; i < questions.Count; i++)
         {
-            if (questions[i] is not JsonObject question) continue;
-            question["id"] = i + 1;
+            if (questions[i] is not JsonObject rawQuestion) continue;
+            var question = (JsonObject)rawQuestion.DeepClone();
             question["question"] = question["questionText"]?.DeepClone();
             question["expectedKeyPoints"] = question["evaluationCriteria"]?.DeepClone() ?? new JsonArray();
             question["selectedOptionIndex"] = null;
             question["voiceAudioPath"] = null;
 
             var qType = question["questionType"]?.ToString()?.Trim().ToLowerInvariant();
-            if (qType is not ("single" or "multi" or "text")) qType = "single";
+            if (qType is not ("single" or "multi")) qType = "single";
 
-            if (qType == "text")
-            {
-                question["questionType"] = "text";
-                question["options"] = new JsonArray();
-                question["correctOptionIndex"] = -1;
-                question["correctOptionIndices"] = new JsonArray();
-                continue;
-            }
+            // Core Analysis Assessments are objective-only (Single-Choice Radio + Multi-Select Checkboxes)
+            question["questionType"] = qType;
 
-            if (question["options"] is not JsonArray options || options.Count != 4 ||
-                options.Any(option => option is not JsonValue value || !value.TryGetValue<string>(out var text) || string.IsNullOrWhiteSpace(text)) ||
-                options.Select(option => option!.ToString().Trim()).Distinct(StringComparer.OrdinalIgnoreCase).Count() != 4 ||
+            if (question["options"] is not JsonArray rawOptions || rawOptions.Count < 3 ||
+                rawOptions.Any(option => option is not JsonValue value || !value.TryGetValue<string>(out var text) || string.IsNullOrWhiteSpace(text)) ||
                 question["correctOptionIndex"] is not JsonValue correctValue ||
-                !correctValue.TryGetValue<int>(out var correctIndex) || correctIndex is < 0 or > 3)
+                !correctValue.TryGetValue<int>(out var correctIndex) || correctIndex < 0 || correctIndex >= rawOptions.Count)
             {
-                throw new InvalidOperationException($"Generated question {i + 1} did not contain four distinct options and a valid correct option index.");
+                _logger.LogWarning("[Interview] skipping malformed MCQ at index {Index}", i);
+                continue;
             }
 
             var multiIndices = new List<int>();
             if (qType == "multi" && question["correctOptionIndices"] is JsonArray rawMulti)
             {
                 foreach (var node in rawMulti)
-                    if (node is JsonValue v && v.TryGetValue<int>(out var idx) && idx is >= 0 and <= 3 && !multiIndices.Contains(idx))
+                    if (node is JsonValue v && v.TryGetValue<int>(out var idx) && idx >= 0 && idx < rawOptions.Count && !multiIndices.Contains(idx))
                         multiIndices.Add(idx);
             }
 
@@ -397,10 +445,22 @@ No markdown fences or conversational text.
                 question["correctOptionIndices"] = new JsonArray { JsonValue.Create(correctIndex) };
             }
 
-            // Deterministically randomize option order via CSPRNG so the correct answer
-            // is never biased toward option 1.
+            // Deduplicate visually identical options and randomize order via CSPRNG
             ShuffleQuestionOptions(question);
+            if (question["options"] is not JsonArray finalOptions || finalOptions.Count < 3)
+            {
+                _logger.LogWarning("[Interview] skipping MCQ at index {Index} with fewer than 3 unique options", i);
+                continue;
+            }
+
+            question["id"] = validQuestions.Count + 1;
+            validQuestions.Add(question);
         }
+
+        if (validQuestions.Count == 0)
+            throw new InvalidOperationException("AI did not generate any valid resume-grounded questions. Please try again.");
+
+        questions = validQuestions;
 
         // ── Save to database ──────────────────────────────────────────────────
         var saved = new QuestionSet
@@ -546,8 +606,8 @@ Return ONLY this JSON (no markdown fences):
         if (questionIndex < 0 || questionIndex >= questions.Count || questions[questionIndex] is not JsonObject question)
             throw new BadRequestException("Question index is outside this question set");
         var options = question["options"] as JsonArray;
-        if (selectedOptionIndex is not null && (options?.Count != 4 || selectedOptionIndex < 0 || selectedOptionIndex > 3))
-            throw new BadRequestException("Selected option index must refer to one of four available options");
+        if (selectedOptionIndex is not null && !IsValidOptionSelection(options, selectedOptionIndex.Value))
+            throw new BadRequestException("Selected option index must refer to one of the available options");
 
         question["selectedOptionIndex"] = selectedOptionIndex is null ? null : JsonValue.Create(selectedOptionIndex.Value);
         set.Questions = questions;
@@ -1134,8 +1194,21 @@ Return ONLY valid JSON (no markdown fences):
             if (!ownsResume) throw new ForbiddenException("Resume not found or access denied");
         }
 
-        JsonArray sourceQuestions = new();
         var effectiveResumeId = dto.ResumeId;
+        string? verifiedChatSessionId = null;
+        if (!string.IsNullOrWhiteSpace(dto.ChatSessionId))
+        {
+            var trimmedChatId = dto.ChatSessionId.Trim();
+            var chat = await _db.ChatSessions.AsNoTracking()
+                .Where(c => c.Id == trimmedChatId && c.UserId == userId)
+                .Select(c => new { c.Id, c.ResumeId })
+                .FirstOrDefaultAsync();
+            if (chat == null) throw new ForbiddenException("Analysis session not found or access denied");
+            verifiedChatSessionId = chat.Id;
+            effectiveResumeId ??= chat.ResumeId;
+        }
+
+        JsonArray sourceQuestions = new();
 
         if (!string.IsNullOrWhiteSpace(dto.QuestionSetId))
         {
@@ -1154,6 +1227,8 @@ Return ONLY valid JSON (no markdown fences):
 
         if (sourceQuestions.Count == 0)
             throw new BadRequestException("No assessment questions provided");
+        if (sourceQuestions.Count > QuestionDefaults.AbsoluteMax)
+            throw new BadRequestException($"Assessment cannot exceed {QuestionDefaults.AbsoluteMax} questions.");
 
         var answerLookup = (dto.Answers ?? new List<AssessmentAnswerInputDto>())
             .GroupBy(a => a.QuestionIndex)
@@ -1283,6 +1358,7 @@ Return ONLY valid JSON (no markdown fences):
                     ["improvements"] = improvements,
                     ["improvedAnswer"] = improvedAnswer,
                     ["tabSwitches"] = index == 0 ? Math.Max(0, dto.TabSwitches) : 0,
+                    ["chatSessionId"] = index == 0 ? verifiedChatSessionId : null,
                 };
                 return (index, rec);
             }));
@@ -1316,6 +1392,9 @@ Return ONLY valid JSON (no markdown fences):
         _db.InterviewSessions.Add(session);
         await _db.SaveChangesAsync();
 
+        // Keep database history bounded (rolling latest 10 attempts per resume/session while preserving the highest-scoring attempt)
+        await PruneOldAssessmentAttemptsAsync(userId, effectiveResumeId, verifiedChatSessionId);
+
         _logger.LogInformation("[Assessment] saved attempt id={Id} userId={UserId} avgScore={Score} tabSwitches={Tabs}",
             session.Id, userId, avgScore, dto.TabSwitches);
 
@@ -1323,6 +1402,7 @@ Return ONLY valid JSON (no markdown fences):
         {
             id = session.Id,
             resumeId = session.ResumeId,
+            chatSessionId = verifiedChatSessionId,
             avgScore,
             percentage = (int)Math.Round(avgScore * 10),
             correctCount,
@@ -1334,18 +1414,128 @@ Return ONLY valid JSON (no markdown fences):
         };
     }
 
-    public async Task<object> GetAssessments(string userId, string? resumeId = null)
+    public const int MaxRetainedAssessmentAttempts = 10;
+
+    /// <summary>
+    /// Computes which older attempt IDs should be pruned when exceeding <paramref name="maxRetained"/>,
+    /// always keeping the latest (maxRetained - 1) attempts PLUS the highest-scoring attempt.
+    /// Expects <paramref name="orderedNewestFirst"/> sorted by CreatedAt descending.
+    /// </summary>
+    public static List<string> SelectAssessmentIdsToPrune(
+        IReadOnlyList<(string Id, double AvgScore, DateTime CreatedAt)> orderedNewestFirst,
+        int maxRetained = MaxRetainedAssessmentAttempts)
+    {
+        if (orderedNewestFirst.Count <= maxRetained) return new List<string>();
+
+        var keepIds = orderedNewestFirst
+            .Take(Math.Max(0, maxRetained - 1))
+            .Select(item => item.Id)
+            .ToHashSet(StringComparer.Ordinal);
+
+        var best = orderedNewestFirst
+            .OrderByDescending(item => item.AvgScore)
+            .ThenByDescending(item => item.CreatedAt)
+            .FirstOrDefault();
+        if (!string.IsNullOrEmpty(best.Id))
+            keepIds.Add(best.Id);
+
+        if (keepIds.Count < maxRetained)
+        {
+            foreach (var extra in orderedNewestFirst.Where(item => !keepIds.Contains(item.Id)).Take(maxRetained - keepIds.Count))
+                keepIds.Add(extra.Id);
+        }
+
+        return orderedNewestFirst
+            .Where(item => !keepIds.Contains(item.Id))
+            .Select(item => item.Id)
+            .ToList();
+    }
+
+    private async Task PruneOldAssessmentAttemptsAsync(string userId, string? resumeId, string? chatSessionId)
     {
         var query = _db.InterviewSessions.AsNoTracking()
             .Where(s => s.UserId == userId && s.Mode == "assessment" && s.Status == "completed");
 
         if (!string.IsNullOrWhiteSpace(resumeId))
+        {
             query = query.Where(s => s.ResumeId == resumeId);
+        }
+        else if (!string.IsNullOrWhiteSpace(chatSessionId))
+        {
+            query = query.Where(s => s.ResumeId == null);
+        }
+        else
+        {
+            return;
+        }
 
-        var rows = await query
-            .OrderByDescending(s => s.CreatedAt)
-            .Take(20)
-            .ToListAsync();
+        List<(string Id, double AvgScore, DateTime CreatedAt)> candidates;
+        if (!string.IsNullOrWhiteSpace(resumeId))
+        {
+            var rows = await query
+                .OrderByDescending(s => s.CreatedAt)
+                .Select(s => new { s.Id, s.AvgScore, s.CreatedAt })
+                .ToListAsync();
+            candidates = rows.Select(r => (r.Id, r.AvgScore, r.CreatedAt)).ToList();
+        }
+        else
+        {
+            var trimmedChatId = chatSessionId!.Trim();
+            var rows = await query
+                .OrderByDescending(s => s.CreatedAt)
+                .Select(s => new { s.Id, s.AvgScore, s.CreatedAt, s.Answers })
+                .Take(100)
+                .ToListAsync();
+            candidates = rows
+                .Where(s => s.Answers is JsonArray arr && arr.Count > 0 &&
+                            string.Equals(arr[0]?["chatSessionId"]?.ToString(), trimmedChatId, StringComparison.Ordinal))
+                .Select(r => (r.Id, r.AvgScore, r.CreatedAt))
+                .ToList();
+        }
+
+        var idsToRemove = SelectAssessmentIdsToPrune(candidates, MaxRetainedAssessmentAttempts);
+        if (idsToRemove.Count == 0) return;
+
+        await _db.InterviewSessions
+            .Where(s => s.UserId == userId && idsToRemove.Contains(s.Id))
+            .ExecuteDeleteAsync();
+    }
+
+    public async Task<object> GetAssessments(string userId, string? resumeId = null, string? chatSessionId = null)
+    {
+        var query = _db.InterviewSessions.AsNoTracking()
+            .Where(s => s.UserId == userId && s.Mode == "assessment" && s.Status == "completed");
+
+        List<InterviewSession> rows;
+        if (!string.IsNullOrWhiteSpace(resumeId))
+        {
+            rows = await query
+                .Where(s => s.ResumeId == resumeId)
+                .OrderByDescending(s => s.CreatedAt)
+                .Take(20)
+                .ToListAsync();
+        }
+        else if (!string.IsNullOrWhiteSpace(chatSessionId))
+        {
+            var trimmedSessionId = chatSessionId.Trim();
+            var legacyRows = await query
+                .Where(s => s.ResumeId == null)
+                .OrderByDescending(s => s.CreatedAt)
+                .Take(100)
+                .ToListAsync();
+            rows = legacyRows
+                .Where(s => s.Answers is JsonArray arr && arr.Count > 0 &&
+                            string.Equals(arr[0]?["chatSessionId"]?.ToString(), trimmedSessionId, StringComparison.Ordinal))
+                .Take(20)
+                .ToList();
+        }
+        else
+        {
+            rows = await query
+                .OrderByDescending(s => s.CreatedAt)
+                .Take(20)
+                .ToListAsync();
+        }
 
         return rows.Select(s =>
         {

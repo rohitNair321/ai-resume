@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
 using ResumeAnalyzer.Api.Common;
 using ResumeAnalyzer.Api.Config;
@@ -96,6 +97,7 @@ public class StudySheetDto
 {
     [Range(1, 4)] public int Week { get; set; }
     [Range(0, 6)] public int TaskIndex { get; set; }
+    public bool ForceRegenerate { get; set; } = false;
 }
 
 public class RecordQuizAttemptDto
@@ -104,6 +106,14 @@ public class RecordQuizAttemptDto
     [Range(0, 6)] public int TaskIndex { get; set; }
     [Required, MaxLength(20)] public List<int> Selections { get; set; } = new();
     public bool TimedOut { get; set; }
+}
+
+public class AskConceptDoubtDto
+{
+    [Range(1, 4)] public int Week { get; set; }
+    [Range(0, 6)] public int TaskIndex { get; set; }
+    [Required, MaxLength(160)] public string ConceptTitle { get; set; } = "";
+    [Required, MaxLength(500)] public string Question { get; set; } = "";
 }
 
 [ApiController]
@@ -150,6 +160,7 @@ public class CareerController : ControllerBase
     /// Open with fetch() + ReadableStream, NOT EventSource (GET-only).
     /// </summary>
     [HttpPost("pipeline/stream")]
+    [EnableRateLimiting("ai")]
     [RequestSizeLimit(ResumeController.MaxUploadBytes + 64 * 1024)]
     [RequestFormLimits(MultipartBodyLengthLimit = ResumeController.MaxUploadBytes + 64 * 1024)]
     public async Task StreamPipeline(
@@ -249,14 +260,26 @@ public class CareerController : ControllerBase
     /// against a newly pasted Job Description without re-uploading the PDF.
     /// </summary>
     [HttpPost("match-jd")]
+    [EnableRateLimiting("ai")]
     public async Task<IActionResult> MatchExistingResumeToJd([FromBody] AttachJdDto dto)
     {
         var session = await _sessionService.GetSession(Request);
         if (session == null)
             throw new UnauthorizedException("Active session required to score against a job description.");
 
+        var isPremiumOrAdmin = false;
         if (session.UserId != null)
-            _aiTier.Premium = await _plans.IsPremium(session.UserId);
+        {
+            var userRole = session.User?.Role;
+            if (string.Equals(userRole, "BANNED", StringComparison.OrdinalIgnoreCase))
+                throw new ForbiddenException("Your account has been suspended.");
+
+            var isPremium = await _plans.IsPremium(session.UserId);
+            _aiTier.Premium = isPremium;
+            isPremiumOrAdmin = isPremium
+                || string.Equals(userRole, "ADMIN", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(userRole, "SUPER_ADMIN", StringComparison.OrdinalIgnoreCase);
+        }
 
         var data = await _careerService.MatchExistingResumeToJd(
             dto.ResumeId,
@@ -264,12 +287,14 @@ public class CareerController : ControllerBase
             dto.ChatSessionId,
             session.UserId,
             session.Token,
+            isPremiumOrAdmin,
             HttpContext.RequestAborted);
 
         return Ok(new { statusCode = 200, message = "Job description matched", data });
     }
 
     [HttpPost("cover-letter")]
+    [EnableRateLimiting("ai")]
     public async Task<IActionResult> GenerateCoverLetter([FromBody] CoverLetterDto dto)
     {
         var tone = dto.Tone ?? "professional";
@@ -291,6 +316,7 @@ public class CareerController : ControllerBase
     /// <summary>POST /career/prep-pack — company-specific interview brief + question set (Phase 14.3).</summary>
     [HttpPost("prep-pack")]
     [AuthGuard]
+    [EnableRateLimiting("ai")]
     public async Task<IActionResult> PrepPack([FromBody] PrepPackDto dto)
     {
         if (string.IsNullOrWhiteSpace(dto.TargetCompany)) throw new BadRequestException("targetCompany is required");
@@ -307,6 +333,7 @@ public class CareerController : ControllerBase
     /// </summary>
     [HttpPost("compare-jds")]
     [AuthGuard]
+    [EnableRateLimiting("ai")]
     public async Task<IActionResult> CompareJds([FromBody] CompareJdsDto dto)
     {
         if (dto.Jobs.Count == 0) throw new BadRequestException("At least one job description is required");
@@ -329,6 +356,7 @@ public class CareerController : ControllerBase
     /// <summary>POST /career/roadmap/generate — personalised roadmap from questionnaire answers.</summary>
     [HttpPost("roadmap/generate")]
     [AuthGuard]
+    [EnableRateLimiting("ai")]
     public async Task<IActionResult> GeneratePersonalizedRoadmap([FromBody] GenerateRoadmapDto dto)
     {
         var userId = HttpContext.RequiredUser().Id;
@@ -375,6 +403,7 @@ public class CareerController : ControllerBase
     /// <summary>POST /career/prep-plan/generate — builds a resume + YoE calibrated 4-week daily study plan (or unsaved draft when previewOnly=true).</summary>
     [HttpPost("prep-plan/generate")]
     [AuthGuard]
+    [EnableRateLimiting("ai")]
     public async Task<IActionResult> GeneratePrepPlan([FromBody] GeneratePrepPlanDto dto)
     {
         var user = HttpContext.RequiredUser();
@@ -411,18 +440,24 @@ public class CareerController : ControllerBase
         return Ok(new { statusCode = 200, message = "4-week prep plan confirmed", data });
     }
 
-    /// <summary>POST /career/prep-plan/{id}/study-sheet — lazy-generates &amp; caches a 1-hour quick revision sheet for one day.</summary>
+    /// <summary>POST /career/prep-plan/{id}/study-sheet — lazy-generates &amp; caches a 1-hour quick revision sheet for one day (supports quota-capped forceRegenerate).</summary>
     [HttpPost("prep-plan/{id}/study-sheet")]
     [AuthGuard]
+    [EnableRateLimiting("ai")]
     public async Task<IActionResult> GetStudySheet(string id, [FromBody] StudySheetDto dto)
     {
-        var userId = HttpContext.RequiredUser().Id;
-        _aiTier.Premium = await _plans.IsPremium(userId);
+        var user = HttpContext.RequiredUser();
+        var isPremium = await _plans.IsPremium(user.Id);
+        var isAdmin = string.Equals(user.Role, "ADMIN", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(user.Role, "SUPER_ADMIN", StringComparison.OrdinalIgnoreCase);
+        _aiTier.Premium = isPremium;
         var data = await _careerService.GetOrGenerateStudySheet(
             id,
-            userId,
+            user.Id,
             dto.Week,
             dto.TaskIndex,
+            dto.ForceRegenerate,
+            isPremiumOrAdmin: isPremium || isAdmin,
             HttpContext.RequestAborted);
         return Ok(new { statusCode = 200, message = "Study sheet ready", data });
     }
@@ -430,6 +465,7 @@ public class CareerController : ControllerBase
     /// <summary>POST /career/prep-plan/{id}/day-quiz — lazy-generates &amp; caches a 10-question interviewer revision quiz for one day.</summary>
     [HttpPost("prep-plan/{id}/day-quiz")]
     [AuthGuard]
+    [EnableRateLimiting("ai")]
     public async Task<IActionResult> GetDayQuiz(string id, [FromBody] StudySheetDto dto)
     {
         var userId = HttpContext.RequiredUser().Id;
@@ -443,7 +479,7 @@ public class CareerController : ControllerBase
         return Ok(new { statusCode = 200, message = "Day quiz ready", data });
     }
 
-    /// <summary>POST /career/prep-plan/{id}/day-quiz/attempt — grades selections server-side, stores rolling last-3 attempts, and marks day complete.</summary>
+    /// <summary>POST /career/prep-plan/{id}/day-quiz/attempt — grades selections server-side, stores rolling last-3 attempts, and marks day complete when passed (&gt;=50%).</summary>
     [HttpPost("prep-plan/{id}/day-quiz/attempt")]
     [AuthGuard]
     public async Task<IActionResult> RecordDayQuizAttempt(string id, [FromBody] RecordQuizAttemptDto dto)
@@ -455,6 +491,26 @@ public class CareerController : ControllerBase
             dto,
             HttpContext.RequestAborted);
         return Ok(new { statusCode = 200, message = "Quiz attempt recorded", data });
+    }
+
+    /// <summary>POST /career/prep-plan/{id}/doubt — lightweight quota-capped mentor clarification scoped to one concept.</summary>
+    [HttpPost("prep-plan/{id}/doubt")]
+    [AuthGuard]
+    [EnableRateLimiting("ai")]
+    public async Task<IActionResult> AskConceptDoubt(string id, [FromBody] AskConceptDoubtDto dto)
+    {
+        var user = HttpContext.RequiredUser();
+        var isPremium = await _plans.IsPremium(user.Id);
+        var isAdmin = string.Equals(user.Role, "ADMIN", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(user.Role, "SUPER_ADMIN", StringComparison.OrdinalIgnoreCase);
+        _aiTier.Premium = isPremium;
+        var data = await _careerService.AskStudyConceptDoubt(
+            id,
+            user.Id,
+            dto,
+            isPremiumOrAdmin: isPremium || isAdmin,
+            HttpContext.RequestAborted);
+        return Ok(new { statusCode = 200, message = "Doubt answered", data });
     }
 
     /// <summary>DELETE /career/prep-plan/{id} — deletes a user's saved prep plan and its progress rows.</summary>

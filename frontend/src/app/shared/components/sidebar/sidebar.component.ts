@@ -19,18 +19,15 @@ import {
 } from '@angular/core';
 import { trigger, transition, style, animate } from '@angular/animations';
 import { FormsModule, ReactiveFormsModule } from '@angular/forms';
-import { ButtonModule } from 'primeng/button';
-import { CardModule } from 'primeng/card';
-import { BadgeModule } from 'primeng/badge';
 import { CommonApp } from 'src/app/core/services/common';
 import { NavigationEnd, RouterModule } from '@angular/router';
 import { MenuItem } from 'src/app/core/config/menuItem.config';
-import { OverlayBadgeModule } from 'primeng/overlaybadge';
 import { ChatService, ChatSession } from 'src/app/core/services/chat.service';
 import { AuthService } from 'src/app/auth/services/auth.service';
 import { SidebarService, SubNavKey, SubNavItem } from 'src/app/core/services/sidebar.service';
+import { Subscription } from 'rxjs';
+import { miAlert } from '@mimas-ui/angular';
 import { FeatureFlagsService } from 'src/app/core/services/feature-flags.service';
-import { ConfirmModalComponent } from '../confirm-modal/confirm-modal.component';
 import { NotificationBellComponent } from '../notification-bell/notification-bell.component';
 
 const MOBILE_BREAKPOINT = 900;
@@ -42,12 +39,7 @@ const MOBILE_BREAKPOINT = 900;
     CommonModule,
     FormsModule,
     ReactiveFormsModule,
-    CardModule,
-    ButtonModule,
-    BadgeModule,
     RouterModule,
-    OverlayBadgeModule,
-    ConfirmModalComponent,
     NotificationBellComponent,
   ],
   templateUrl: './sidebar.component.html',
@@ -90,10 +82,9 @@ export class SidebarComponent extends CommonApp implements OnInit, OnDestroy {
   isRenamingSession = signal<string | null>(null);
   renamingTitle = '';
   showProfileDropdown = signal(false);
-  /** Non-null while the delete-confirmation modal is open */
-  confirmDeleteSession = signal<{ id: string; title: string } | null>(null);
   navPlacement = computed(() => this.appService.navPlacement());
   activeUrl = signal(this.router.url ?? '/');
+  private _routerEventsSub: Subscription | null = null;
 
   // Profile card computed
   readonly currentUser = computed(() => this.authService.user());
@@ -155,8 +146,8 @@ export class SidebarComponent extends CommonApp implements OnInit, OnDestroy {
       this._handleResize();
       window.addEventListener('resize', this._onResize);
     }
-    this.router.events.subscribe(e => {
-      if (e instanceof NavigationEnd) this.activeUrl.set(e.urlAfterRedirects);
+    this._routerEventsSub = this.router.events.subscribe(event => {
+      if (event instanceof NavigationEnd) this.activeUrl.set(event.urlAfterRedirects);
     });
   }
 
@@ -164,6 +155,8 @@ export class SidebarComponent extends CommonApp implements OnInit, OnDestroy {
     if (this.isBrowser) {
       window.removeEventListener('resize', this._onResize);
     }
+    this._routerEventsSub?.unsubscribe();
+    this._routerEventsSub = null;
   }
 
   toggleSidebarCollapse() {
@@ -290,40 +283,38 @@ export class SidebarComponent extends CommonApp implements OnInit, OnDestroy {
     this.renamingTitle = '';
   }
 
-  deleteSession(sessionId: string, event: Event) {
+  /** Prompts via Mimas UI `miAlert` and deletes a saved analysis session when confirmed. */
+  async deleteSession(sessionId: string, event: Event): Promise<void> {
     event.stopPropagation();
-    const session = this.chatSessions().find(s => s.id === sessionId);
-    this.confirmDeleteSession.set({ id: sessionId, title: session?.title ?? 'this chat' });
-  }
+    const session = this.chatSessions().find(item => item.id === sessionId);
+    const title = session?.title ?? 'this analysis';
+    const confirmed = await miAlert({
+      variant: 'warning',
+      confirmVariant: 'danger',
+      title: 'Delete analysis session?',
+      message: `"${title}" and all its analysis history will be permanently deleted.`,
+      confirmText: 'Delete',
+      cancelText: 'Keep it',
+      showCancel: true,
+      sound: false,
+    });
+    if (!confirmed) return;
 
-  confirmSessionDelete(): void {
-    const target = this.confirmDeleteSession();
-    if (!target) return;
-    this.confirmDeleteSession.set(null);
-    this.chatService.deleteSession(target.id).subscribe({
+    this.chatService.deleteSession(sessionId).subscribe({
       next: () => {
         this.chatService.chatSessions.update(sessions =>
-          sessions.filter(s => s.id !== target.id)
+          sessions.filter(item => item.id !== sessionId)
         );
-        if (this.chatService.selectedSessionId() === target.id) {
+        if (this.chatService.selectedSessionId() === sessionId) {
           this.chatService.deselectSession();
           if (this.router.url.startsWith('/analysis/')) {
             this.router.navigate(['/home']);
           }
         }
       },
-      error: () => { },
+      error: () => { /* non-fatal */ },
     });
   }
-
-  cancelSessionDelete(): void {
-    this.confirmDeleteSession.set(null);
-  }
-
-  readonly confirmDeleteMessage = computed(() => {
-    const t = this.confirmDeleteSession();
-    return t ? `"${t.title}" and all its history will be permanently deleted.` : '';
-  });
 
   // ── Profile card dropdown ────────────────────────────────────────────────────
 
@@ -334,11 +325,6 @@ export class SidebarComponent extends CommonApp implements OnInit, OnDestroy {
 
   closeProfileDropdown(): void {
     this.showProfileDropdown.set(false);
-  }
-
-  goToProfile(): void {
-    this.closeProfileDropdown();
-    this.router.navigate(['/profile']);
   }
 
   goToSettings(): void {

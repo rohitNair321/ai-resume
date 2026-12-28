@@ -57,7 +57,7 @@
           transform="rotate(-90 30 30)" />
       </svg>
       <div class="score-number" [class]="'score-number--' + scoreColor()">
-        {{ result()!.score }}
+        {{ result()?.score ?? 0 }}
       </div>
       <p class="score-label">/ 100</p>
     </div>
@@ -89,15 +89,15 @@
         </h3>
         <div class="kd-row">
           <span class="kd-label">Total words</span>
-          <span class="kd-value">{{ result()!.keyword_density.total_words }}</span>
+          <span class="kd-value">{{ result()?.keyword_density?.total_words ?? 0 }}</span>
         </div>
         <div class="kd-row">
           <span class="kd-label">Action verbs</span>
-          <span class="kd-value">{{ result()!.keyword_density.action_verb_count }}</span>
+          <span class="kd-value">{{ result()?.keyword_density?.action_verb_count ?? 0 }}</span>
         </div>
         <div class="kd-bar-wrap">
           <div class="kd-bar"
-            [style.width.%]="(result()!.keyword_density.action_verb_ratio * 100) | number:'1.0-0'">
+            [style.width.%]="((result()?.keyword_density?.action_verb_ratio ?? 0) * 100) | number:'1.0-0'">
           </div>
         </div>
         <p class="kd-hint">Aim for ≥ 2% action verbs (led, built, improved…)</p>
@@ -139,13 +139,13 @@
       }
 
       <!-- Formatting issues -->
-      @if (result()!.formatting_issues.length > 0) {
+      @if ((result()?.formatting_issues?.length ?? 0) > 0) {
       <div class="ats-card ats-card--warn">
         <h3 class="ats-card__title">
           <span class="material-icons">warning_amber</span> Formatting Warnings
         </h3>
         <ul class="issue-list">
-          @for (issue of result()!.formatting_issues; track $index) {
+          @for (issue of result()?.formatting_issues ?? []; track $index) {
           <li class="issue-item">
             <span class="material-icons">report_problem</span>
             {{ issue }}
@@ -156,13 +156,13 @@
       }
 
       <!-- Suggestions -->
-      @if (result()!.suggestions.length > 0) {
+      @if ((result()?.suggestions?.length ?? 0) > 0) {
       <div class="ats-card ats-card--tip">
         <h3 class="ats-card__title">
           <span class="material-icons">lightbulb</span> How to Improve
         </h3>
         <ul class="tip-list">
-          @for (tip of result()!.suggestions; track $index) {
+          @for (tip of result()?.suggestions ?? []; track $index) {
           <li class="tip-item">{{ tip }}</li>
           }
         </ul>

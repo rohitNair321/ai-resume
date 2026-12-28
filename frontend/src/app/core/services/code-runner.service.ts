@@ -21,6 +21,7 @@ export interface CodeRunResult {
   runtimeMs: number;
   logs: string[];
   error: string | null;
+  note?: string | null;
   testResults: TestCaseRunResult[];
   passedCount: number;
   totalCount: number;
@@ -112,15 +113,21 @@ export class CodeRunnerService {
         cleanup();
         const data = e.data ?? {};
         const results: TestCaseRunResult[] = Array.isArray(data.testResults) ? data.testResults : [];
+        const capturedLogs: string[] = Array.isArray(data.logs) ? data.logs : [];
+        let diagnosticNote: string | null = data.note ?? null;
+        if (!data.error && results.length === 0 && capturedLogs.length === 0 && !diagnosticNote) {
+          diagnosticNote = 'Code executed with no console output. Add console.log(...) statements to inspect values, or click "Review Code" for AI Big-O and edge-case feedback.';
+        }
         resolve({
           supported: true,
           language: lang,
           timedOut: false,
           runtimeMs: Math.max(1, Math.round(performance.now() - startedAt)),
-          logs: Array.isArray(data.logs) ? data.logs : [],
+          logs: capturedLogs,
           error: data.error ?? null,
+          note: diagnosticNote,
           testResults: results,
-          passedCount: results.filter(r => r.passed).length,
+          passedCount: results.filter(result => result.passed).length,
           totalCount: results.length,
         });
       };
@@ -241,6 +248,11 @@ export class CodeRunnerService {
         return null;
       };
 
+      const detectClassName = (code) => {
+        const classMatch = code.match(/class\\s+([A-Za-z_$][\\w$]*)\\s*(?:extends\\s+[A-Za-z_$][\\w$]*\\s*)?\\{/);
+        return classMatch ? classMatch[1] : null;
+      };
+
       self.onmessage = (ev) => {
         const { code, testCases } = ev.data || {};
         const logs = [];
@@ -253,6 +265,7 @@ export class CodeRunnerService {
 
         try {
           const fnName = detectEntryFunction(code || '');
+          const className = fnName ? null : detectClassName(code || '');
           const wrapperSrc = fnName
             ? code + '\\n; return typeof ' + fnName + ' === "function" ? ' + fnName + ' : null;'
             : code + '\\n; return null;';
@@ -260,6 +273,7 @@ export class CodeRunnerService {
           const entryFn = factory(safeConsole);
 
           const testResults = [];
+          let note = null;
           if (entryFn && Array.isArray(testCases) && testCases.length > 0) {
             for (const tc of testCases) {
               try {
@@ -284,11 +298,13 @@ export class CodeRunnerService {
                 });
               }
             }
+          } else if (className && logs.length === 0) {
+            note = 'Class "' + className + '" compiled cleanly! Auto-test runner expects a top-level function — add console.log(...) calls below your class to run it locally, or click "Review Code" for AI evaluation.';
           }
 
-          self.postMessage({ logs: logs.slice(0, 100), error: null, testResults });
+          self.postMessage({ logs: logs.slice(0, 100), error: null, note, testResults });
         } catch (err) {
-          self.postMessage({ logs: logs.slice(0, 100), error: err?.message || String(err), testResults: [] });
+          self.postMessage({ logs: logs.slice(0, 100), error: err?.message || String(err), note: null, testResults: [] });
         }
       };
     `;

@@ -137,10 +137,34 @@
   display: flex;
   align-items: center;
   gap: 0.5rem;
+  flex-wrap: wrap;
 }
 
-.settings-row__select-group app-select {
+.settings-row__select-group mi-select {
   min-width: 210px;
+}
+
+@media (max-width: 600px) {
+  .settings-row {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0.65rem;
+  }
+
+  .settings-row__select-group {
+    width: 100%;
+  }
+
+  .settings-row__select-group mi-select {
+    flex: 1 1 100%;
+    min-width: 0;
+    width: 100%;
+  }
+
+  .settings-row__select-group .btn-save {
+    min-height: 44px;
+    width: 100%;
+  }
 }
 
 .settings-row__actions {
@@ -555,6 +579,14 @@
 .pw-success-banner .material-icons { font-size: 1.1rem; }
 
 /* ── Responsive ──────────────────────────────────────────────────────────── */
+@media (max-width: 768px) {
+  .settings-input,
+  .pw-input,
+  .search-bar {
+    font-size: 16px;
+  }
+}
+
 @media (max-width: 600px) {
   .settings-page { padding: 1rem 1rem 4rem; }
   .theme-toggle__btn { padding: 0.4rem 0.5rem; font-size: 0.75rem; }

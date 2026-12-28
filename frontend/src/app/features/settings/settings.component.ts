@@ -6,17 +6,18 @@ import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
 import { BillingCardComponent } from 'src/app/shared/components/billing-card/billing-card.component';
-import { CustomSelectComponent, SelectOption } from 'src/app/shared/components/ui/custom-select/custom-select.component';
+import { MiSelect, type MiSelectOption } from '@mimas-ui/angular';
 import { HttpClient } from '@angular/common/http';
 import { environment } from 'src/environments/environments';
 import { AuthService } from 'src/app/auth/services/auth.service';
 import { FeatureFlagsService } from 'src/app/core/services/feature-flags.service';
 import { LoadingService } from 'src/app/core/services/loading.service';
+import { ThemeService } from 'src/app/core/theme/theme.service';
 
 @Component({
   selector: 'app-settings',
   standalone: true,
-  imports: [CommonModule, FormsModule, BillingCardComponent, CustomSelectComponent],
+  imports: [CommonModule, FormsModule, BillingCardComponent, MiSelect],
   templateUrl: './settings.component.html',
   styleUrls: ['./settings.component.css'],
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -25,6 +26,7 @@ export class SettingsComponent implements OnInit {
   private readonly authService   = inject(AuthService);
   readonly featureFlags          = inject(FeatureFlagsService);
   private readonly loadingService = inject(LoadingService);
+  private readonly themeService  = inject(ThemeService);
   private readonly router        = inject(Router);
   private readonly http          = inject(HttpClient);
   private readonly apiBase       = `${environment.apiBaseUrl}/user`;
@@ -93,34 +95,41 @@ export class SettingsComponent implements OnInit {
     !this.pwChanging()
   );
 
-  // ── Appearance ──────────────────────────────────────────────────────────────
-  theme    = signal<string>('system');
+  // ── Appearance (delegated directly to ThemeService as single source of truth) ─
+  readonly theme = computed<'light' | 'dark' | 'system'>(() => {
+    const pref = this._appearancePref();
+    if (pref === 'system') return 'system';
+    return this.themeService.isDark() ? 'dark' : 'light';
+  });
+  private readonly _appearancePref = signal<'light' | 'dark' | 'system'>('light');
   language = signal('en');
   isSavingLang = signal(false);
 
-  readonly LANGUAGES: SelectOption<string>[] = [
-    { value: 'en', label: 'English', subtitle: 'Default' },
-    { value: 'hi', label: 'हिन्दी', subtitle: 'Hindi' },
-    { value: 'ta', label: 'தமிழ்', subtitle: 'Tamil' },
-    { value: 'te', label: 'తెలుగు', subtitle: 'Telugu' },
-    { value: 'kn', label: 'ಕನ್ನಡ', subtitle: 'Kannada' },
-    { value: 'mr', label: 'मराठी', subtitle: 'Marathi' },
+  readonly LANGUAGES: MiSelectOption[] = [
+    { value: 'en', label: 'English', description: 'Default' },
+    { value: 'hi', label: 'हिन्दी', description: 'Hindi' },
+    { value: 'ta', label: 'தமிழ்', description: 'Tamil' },
+    { value: 'te', label: 'తెలుగు', description: 'Telugu' },
+    { value: 'kn', label: 'ಕನ್ನಡ', description: 'Kannada' },
+    { value: 'mr', label: 'मराठी', description: 'Marathi' },
   ];
 
   // ── Danger zone ─────────────────────────────────────────────────────────────
   showDeleteConfirm = signal(false);
   deleteConfirmText = signal('');
 
-  constructor() {
-    // Theme effect — applies instantly without waiting for save
-    effect(() => {
-      const t = this.theme();
-      const resolved = t === 'system'
-        ? (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')
-        : t;
-      document.documentElement.setAttribute('data-theme', resolved);
-      localStorage.setItem('prepai_theme', t);
-    });
+  constructor() {}
+
+  /** Imperatively updates appearance mode so sidebar dark toggle & /settings never fight each other. */
+  selectThemeMode(mode: 'light' | 'dark' | 'system'): void {
+    this._appearancePref.set(mode);
+    const shouldBeDark = mode === 'system'
+      ? (typeof window !== 'undefined' && window.matchMedia('(prefers-color-scheme: dark)').matches)
+      : mode === 'dark';
+    this.themeService.setDarkMode(shouldBeDark);
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem('prepai_theme', mode);
+    }
   }
 
   ngOnInit(): void {
@@ -133,9 +142,8 @@ export class SettingsComponent implements OnInit {
       ? new Date(u.createdAt).toLocaleDateString('en-US', { month: 'long', year: 'numeric' })
       : '');
     this.language.set(u?.language ?? 'en');
-
-    const saved = localStorage.getItem('prepai_theme') as string | null;
-    if (saved) this.theme.set(saved);
+    // Initialize Appearance indicator from live ThemeService state without overriding user's sidebar choice
+    this._appearancePref.set(this.themeService.isDark() ? 'dark' : 'light');
   }
 
   // ── Account actions ──────────────────────────────────────────────────────────

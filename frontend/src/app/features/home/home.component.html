@@ -3,6 +3,25 @@
   <!-- ══════════════════════════════════════════════ CLEAN ENTRY SCREEN ════ -->
   @if (!isLoading()) {
   <section class="entry-screen entry-screen--clean" @fadeUp aria-labelledby="home-title">
+    @if (nextPrepResumeBanner(); as nextPrep) {
+    <aside class="prep-continue-banner" role="region" aria-label="Continue your 4-week prep plan">
+      <div class="prep-continue-banner__info">
+        <span class="prep-continue-banner__icon material-icons" aria-hidden="true">calendar_month</span>
+        <div>
+          <span class="prep-continue-banner__eyebrow">
+            4-Week Prep Plan · {{ nextPrep.completedCount }}/{{ nextPrep.totalCount }} done
+          </span>
+          <strong>Week {{ nextPrep.week }}, Day {{ nextPrep.dayIndex + 1 }} ready: {{ nextPrep.topic }}</strong>
+        </div>
+      </div>
+      <a class="prep-continue-banner__cta"
+        [routerLink]="['/prep-plan']"
+        [queryParams]="{ planId: nextPrep.planId, week: nextPrep.week, day: nextPrep.dayIndex }">
+        Continue Session <span class="material-icons" aria-hidden="true">arrow_forward</span>
+      </a>
+    </aside>
+    }
+
     <div class="entry-heading entry-heading--compact">
       <h1 id="home-title">Audit your resume &amp; prepare for interviews</h1>
       <p>Upload your PDF resume for an instant strength &amp; ATS audit, or paste a target job description for exact role fit and tailored bullets.</p>
@@ -61,28 +80,29 @@
             </div>
             <div class="saved-resumes-box__grid">
               @for (res of savedResumes().slice(0, 3); track res.id) {
-              <div class="saved-resume-card"
-                [class.saved-resume-card--active]="selectedSavedResumeId() === res.id"
-                role="button" tabindex="0"
-                [title]="(res.fileName || res.name || 'Resume') + (res.skills.length ? ' — ' + res.skills.slice(0, 6).join(', ') : '')"
-                (click)="selectSavedResume(res)" (keydown.enter)="selectSavedResume(res)">
-                <div class="saved-resume-card__top">
-                  <span class="material-icons saved-resume-card__icon" aria-hidden="true">
-                    {{ selectedSavedResumeId() === res.id ? 'check_circle' : 'description' }}
+              <mi-hover-card class="saved-resume-hover-host" placement="top" width="250px" [openDelay]="180" [closeDelay]="140">
+                <div class="saved-resume-card"
+                  [class.saved-resume-card--active]="selectedSavedResumeId() === res.id"
+                  role="button" tabindex="0"
+                  (click)="selectSavedResume(res)" (keydown.enter)="selectSavedResume(res)">
+                  <div class="saved-resume-card__top">
+                    <span class="material-icons saved-resume-card__icon" aria-hidden="true">
+                      {{ selectedSavedResumeId() === res.id ? 'check_circle' : 'description' }}
+                    </span>
+                    <button type="button" class="saved-resume-card__del"
+                      (click)="requestDeleteSavedResume(res, $event)"
+                      title="Delete saved resume" aria-label="Delete saved resume">
+                      <span class="material-icons" aria-hidden="true">delete_outline</span>
+                    </button>
+                  </div>
+                  <strong class="saved-resume-card__name">{{ res.fileName || res.name || 'Resume' }}</strong>
+                  <span class="saved-resume-card__meta">
+                    {{ res.skillCount ? (res.skillCount + ' skills') : (res.seniorityLevel || 'Parsed PDF') }}
                   </span>
-                  <button type="button" class="saved-resume-card__del"
-                    (click)="requestDeleteSavedResume(res, $event)"
-                    title="Delete saved resume" aria-label="Delete saved resume">
-                    <span class="material-icons" aria-hidden="true">delete_outline</span>
-                  </button>
                 </div>
-                <strong class="saved-resume-card__name">{{ res.fileName || res.name || 'Resume' }}</strong>
-                <span class="saved-resume-card__meta">
-                  {{ res.skillCount ? (res.skillCount + ' skills') : (res.seniorityLevel || 'Parsed PDF') }}
-                </span>
 
-                <!-- Hover Tooltip with full filename + detected stack -->
-                <div class="saved-resume-card__tooltip" role="tooltip">
+                <!-- Single clean Mimas UI Hover Card (no duplicate native browser tooltip) -->
+                <div slot="content" class="saved-resume-hover-content">
                   <strong>{{ res.fileName || res.name || 'Saved Resume' }}</strong>
                   @if (res.seniorityLevel) {
                   <span class="saved-resume-card__tip-role">{{ res.seniorityLevel }}</span>
@@ -93,7 +113,7 @@
                   <p>{{ res.skillCount }} extracted skills</p>
                   }
                 </div>
-              </div>
+              </mi-hover-card>
               }
             </div>
           </div>
@@ -305,7 +325,7 @@
           <span class="material-icons guest-pillar__icon" aria-hidden="true">verified_user</span>
           <div>
             <h3>Focused Assessment</h3>
-            <p>Randomized single-choice, multi-select, and written prompts with end-of-session AI grading.</p>
+            <p>Randomized single-choice and multi-select prompts grounded in your resume with instant scoring.</p>
           </div>
         </article>
         <article class="guest-pillar">
@@ -402,28 +422,4 @@
 
   <input type="file" #fileInput id="resume-upload" hidden (change)="onFileSelected($event)"
     accept=".pdf,application/pdf">
-    
-  @if (confirmDeleteSession()) {
-  <app-confirm-modal title="Delete analysis?" [message]="confirmDeleteMessage()" confirmLabel="Delete"
-    cancelLabel="Keep it" variant="danger" (confirmed)="confirmSessionDelete()" (cancelled)="cancelSessionDelete()">
-  </app-confirm-modal>
-  }
-
-  @if (confirmDeleteResume()) {
-  <app-confirm-modal title="Delete saved resume?" [message]="confirmDeleteResumeMessage()" confirmLabel="Delete"
-    cancelLabel="Keep it" variant="danger" (confirmed)="confirmSavedResumeDelete()" (cancelled)="cancelSavedResumeDelete()">
-  </app-confirm-modal>
-  }
-
-  @if (showResumeLimitModal()) {
-  <app-confirm-modal
-    title="Maximum 3 saved resumes reached"
-    message="You can store up to 3 resumes at a time. Delete an older resume from your saved list below to upload a new one — or pick an existing resume to analyze against a new job description."
-    confirmLabel="Got it"
-    cancelLabel="Close"
-    variant="warning"
-    (confirmed)="closeResumeLimitModal()"
-    (cancelled)="closeResumeLimitModal()">
-  </app-confirm-modal>
-  }
 </main>

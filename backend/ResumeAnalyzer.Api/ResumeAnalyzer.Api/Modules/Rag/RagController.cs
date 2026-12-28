@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using ResumeAnalyzer.Api.Common;
 using ResumeAnalyzer.Api.Core.Rag;
 using ResumeAnalyzer.Api.Modules.Auth;
@@ -47,6 +48,7 @@ public class RagController : ControllerBase
     /// <summary>POST /rag/index/{resumeId} — chunk + embed + upsert a resume's content.</summary>
     [HttpPost("index/{resumeId}")]
     [AuthGuard]
+    [EnableRateLimiting("ai")]
     public async Task<IActionResult> Index(string resumeId)
     {
         if (!_rag.Enabled) throw new BadRequestException("RAG is disabled (Rag:Enabled=false)");
@@ -57,8 +59,10 @@ public class RagController : ControllerBase
     /// <summary>GET /rag/search?q=...&amp;limit=5 — semantic search over your own content.</summary>
     [HttpGet("search")]
     [AuthGuard]
+    [EnableRateLimiting("ai")]
     public async Task<IActionResult> Search([FromQuery] string q, [FromQuery] int limit = 5, [FromQuery] string? resumeId = null)
     {
+        if (!_rag.Enabled) throw new BadRequestException("RAG is disabled (Rag:Enabled=false)");
         if (string.IsNullOrWhiteSpace(q)) throw new BadRequestException("Query 'q' is required");
         if (limit is < 1 or > 25) limit = 5;
         var results = await _rag.Search(HttpContext.RequiredUser().Id, q, limit, resumeId);

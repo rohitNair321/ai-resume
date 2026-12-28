@@ -135,6 +135,129 @@ public class PrepPlanTests
     }
 
     [Fact]
+    public void ShuffleQuizQuestions_DeduplicatesIdenticalOptionsAndRemapsCorrectIndex()
+    {
+        var raw = JsonNode.Parse("""
+            [
+              {
+                "question": "Which Angular lifecycle order is correct?",
+                "options": [
+                  "ngOnInit -> ngOnChanges",
+                  "ngOnChanges → ngDoCheck → ngAfterContentInit → ngAfterViewInit",
+                  "ngOnChanges -> ngDoCheck -> ngAfterContentInit -> ngAfterViewInit",
+                  "ngOnDestroy → ngOnInit"
+                ],
+                "correctIndex": 2,
+                "explanation": "ngOnChanges runs before ngDoCheck and content/view init hooks."
+              }
+            ]
+            """);
+
+        var quiz = CareerService.ShuffleQuizQuestions(raw);
+        Assert.Single(quiz);
+
+        var question = quiz[0]!.AsObject();
+        var options = question["options"]!.AsArray().Select(option => option!.ToString()).ToList();
+        var correctIdx = question["correctIndex"]!.GetValue<int>();
+
+        Assert.Equal(3, options.Count);
+        Assert.Equal(options.Count, options.Distinct(StringComparer.OrdinalIgnoreCase).Count());
+        Assert.Equal("ngOnChanges → ngDoCheck → ngAfterContentInit → ngAfterViewInit", options[correctIdx]);
+    }
+
+    [Fact]
+    public void ShuffleQuizQuestions_DropsMalformedQuestionWithTooFewUniqueOptions()
+    {
+        var raw = JsonNode.Parse("""
+            [
+              {
+                "question": "Broken duplicate question",
+                "options": ["Same", "same", "Same ", "Other"],
+                "correctIndex": 0,
+                "explanation": "Should be dropped because fewer than 3 unique options exist."
+              }
+            ]
+            """);
+
+        var quiz = CareerService.ShuffleQuizQuestions(raw);
+        Assert.Empty(quiz);
+    }
+
+    [Fact]
+    public void ShuffleQuizQuestions_PreservesConceptTagAcrossShuffling()
+    {
+        var raw = JsonNode.Parse("""
+            [
+              {
+                "conceptTag": "Injector Hierarchy",
+                "question": "Where does a component-level provider live?",
+                "options": ["ElementInjector", "Root Module only", "Browser localStorage", "Web Worker"],
+                "correctIndex": 0,
+                "explanation": "Component providers register on the component's ElementInjector."
+              }
+            ]
+            """);
+
+        var quiz = CareerService.ShuffleQuizQuestions(raw);
+        Assert.Single(quiz);
+        Assert.Equal("Injector Hierarchy", quiz[0]!["conceptTag"]!.ToString());
+    }
+
+    [Fact]
+    public void CalculateQuizDurationSeconds_ScalesByReadingLengthWithinErgonomicWindow()
+    {
+        var shortQuiz = new JsonArray();
+        var longQuiz = new JsonArray();
+        for (var i = 0; i < 10; i++)
+        {
+            shortQuiz.Add(new JsonObject
+            {
+                ["question"] = $"Short question {i}?",
+                ["options"] = new JsonArray("A", "B", "C", "D"),
+            });
+            longQuiz.Add(new JsonObject
+            {
+                ["question"] = new string('x', 320),
+                ["options"] = new JsonArray(new string('a', 60), new string('b', 60), new string('c', 60), new string('d', 60)),
+            });
+        }
+
+        var shortSec = CareerService.CalculateQuizDurationSeconds(shortQuiz);
+        var longSec = CareerService.CalculateQuizDurationSeconds(longQuiz);
+
+        Assert.InRange(shortSec, 720, 840);   // ~12–14 min for 10 short questions
+        Assert.InRange(longSec, 960, 1080);   // ~16–18 min for 10 long code/scenario questions
+        Assert.True(longSec > shortSec);
+    }
+
+    [Theory]
+    [InlineData(0, 10, false)]
+    [InlineData(4, 10, false)]
+    [InlineData(5, 10, true)]
+    [InlineData(8, 10, true)]
+    [InlineData(0, 0, false)]
+    public void IsQuizAttemptPassing_EnforcesFiftyPercentBar(int score, int total, bool expected)
+    {
+        Assert.Equal(expected, CareerService.IsQuizAttemptPassing(score, total));
+    }
+
+    [Fact]
+    public void EnforceDailyDoubtCap_EnforcesFreeFiveAndProTwentyFiveWithHttp429()
+    {
+        Assert.Equal(4, CareerService.EnforceDailyDoubtCap(usedToday: 0, isPremiumOrAdmin: false));
+        Assert.Equal(0, CareerService.EnforceDailyDoubtCap(usedToday: 4, isPremiumOrAdmin: false));
+
+        var freeEx = Assert.Throws<ApiException>(() =>
+            CareerService.EnforceDailyDoubtCap(usedToday: 5, isPremiumOrAdmin: false));
+        Assert.Equal(429, freeEx.StatusCode);
+
+        Assert.Equal(0, CareerService.EnforceDailyDoubtCap(usedToday: 24, isPremiumOrAdmin: true));
+        var proEx = Assert.Throws<ApiException>(() =>
+            CareerService.EnforceDailyDoubtCap(usedToday: 25, isPremiumOrAdmin: true));
+        Assert.Equal(429, proEx.StatusCode);
+    }
+
+    [Fact]
     public void EnforcePrepPlanCap_FreeUserAllowsZeroAndBlocksAtOne()
     {
         CareerService.EnforcePrepPlanCap(existingPlanCount: 0, isPremiumOrAdmin: false);

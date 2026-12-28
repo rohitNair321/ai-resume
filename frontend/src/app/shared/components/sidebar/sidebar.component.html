@@ -212,10 +212,6 @@
 
       @if (showProfileDropdown()) {
       <div class="sidebar__profile-dropdown" role="menu" @fadeUp>
-        <button class="sidebar__profile-dropdown-item" role="menuitem" (click)="goToProfile()">
-          <span class="material-icons">person</span>
-          <span>Profile</span>
-        </button>
         <button class="sidebar__profile-dropdown-item" role="menuitem" (click)="goToSettings()">
           <span class="material-icons">settings</span>
           <span>Settings</span>
@@ -285,16 +281,3 @@
 
   </div>
 </aside>
-
-<!-- ── Delete confirmation modal (rendered outside <aside> to escape stacking context) -->
-@if (confirmDeleteSession()) {
-<app-confirm-modal
-  title="Delete chat session?"
-  [message]="confirmDeleteMessage()"
-  confirmLabel="Delete"
-  cancelLabel="Keep it"
-  variant="danger"
-  (confirmed)="confirmSessionDelete()"
-  (cancelled)="cancelSessionDelete()">
-</app-confirm-modal>
-}

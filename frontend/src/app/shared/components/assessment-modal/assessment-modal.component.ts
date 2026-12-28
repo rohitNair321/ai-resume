@@ -14,6 +14,14 @@ import {
   signal,
 } from '@angular/core';
 import { FormsModule } from '@angular/forms';
+import { Router } from '@angular/router';
+import {
+  MiCheckbox,
+  MiRadioGroup,
+  MiTabs,
+  type MiRadioOption,
+  type MiTabItem,
+} from '@mimas-ui/angular';
 import {
   AssessmentAnswerInput,
   AssessmentAttempt,
@@ -21,6 +29,7 @@ import {
   ChatApiService,
   InterviewQuestion,
 } from 'src/app/core/services/chat-api.service';
+import { FeatureFlagsService } from 'src/app/core/services/feature-flags.service';
 
 type ModalPhase = 'active' | 'submitting' | 'scorecard';
 
@@ -30,19 +39,25 @@ const TEXT_SECONDS = 90;
 @Component({
   selector: 'app-assessment-modal',
   standalone: true,
-  imports: [CommonModule, FormsModule],
+  imports: [CommonModule, FormsModule, MiRadioGroup, MiCheckbox, MiTabs],
   templateUrl: './assessment-modal.component.html',
   styleUrls: ['./assessment-modal.component.scss'],
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class AssessmentModalComponent implements OnChanges, OnDestroy {
   private readonly api = inject(ChatApiService);
+  private readonly router = inject(Router);
+  readonly featureFlags = inject(FeatureFlagsService);
 
   @Input() visible = false;
   @Input() questions: InterviewQuestion[] = [];
   @Input() resumeId: string | null = null;
+  @Input() chatSessionId: string | null = null;
+  @Input() targetRole: string | null = null;
   @Input() questionSetId: string | null = null;
   @Input() isAuthenticated = false;
+  /** Recorded attempts for this analysis (newest first) shown as rolling latest-3 tabs inside the modal. */
+  @Input() attempts: AssessmentAttempt[] = [];
   /** When provided, opens directly in Two-Column Split Scorecard replay mode. */
   @Input() viewAttempt: AssessmentAttempt | null = null;
 
@@ -63,6 +78,7 @@ export class AssessmentModalComponent implements OnChanges, OnDestroy {
   // Scorecard state
   readonly result = signal<AssessmentAttempt | null>(null);
   readonly selectedReviewIndex = signal(0);
+  private readonly _attemptsSignal = signal<AssessmentAttempt[]>([]);
 
   private _questionTimer: ReturnType<typeof setInterval> | null = null;
   private _startedAtMs = 0;
@@ -78,6 +94,58 @@ export class AssessmentModalComponent implements OnChanges, OnDestroy {
     return (q.correctOptionIndices?.length ?? 0) > 1 ? 'multi' : 'single';
   });
 
+  readonly currentRadioOptions = computed<MiRadioOption[]>(() => {
+    const q = this.currentQuestion();
+    return (q?.options ?? []).map((opt, idx) => ({
+      value: String(idx),
+      label: `${this.optionLetter(idx)}. ${opt}`,
+    }));
+  });
+
+  readonly currentRadioValue = computed<string>(() => {
+    const picked = this.selectedOptions()[this.currentIndex()] ?? [];
+    return picked.length > 0 ? String(picked[0]) : '';
+  });
+
+  /** Rolling latest 3 attempts for clean tab navigation inside the scorecard modal. */
+  readonly visibleAttempts = computed<AssessmentAttempt[]>(() => {
+    const merged: AssessmentAttempt[] = [];
+    const active = this.result();
+    const list = this._attemptsSignal();
+    const source = active && !list.some(a => a.id === active.id) ? [active, ...list] : list;
+    for (const item of source) {
+      if (!merged.some(m => m.id === item.id)) merged.push(item);
+      if (merged.length >= 3) break;
+    }
+    return merged;
+  });
+
+  readonly totalRecordedAttempts = computed(() => {
+    const active = this.result();
+    const list = this._attemptsSignal();
+    if (!active) return list.length;
+    return list.some(a => a.id === active.id) ? list.length : list.length + 1;
+  });
+
+  readonly bestAttemptPercentage = computed(() => {
+    const all = this._attemptsSignal();
+    const active = this.result();
+    const scores = all.map(a => a.percentage);
+    if (active) scores.push(active.percentage);
+    return scores.length ? Math.max(...scores) : 0;
+  });
+
+  readonly attemptTabs = computed<MiTabItem[]>(() => {
+    const total = this.totalRecordedAttempts();
+    return this.visibleAttempts().map((attempt, idx) => ({
+      id: attempt.id,
+      label: `Attempt #${Math.max(1, total - idx)}`,
+      badge: `${attempt.percentage}%`,
+    }));
+  });
+
+  readonly activeAttemptId = computed(() => this.result()?.id ?? this.visibleAttempts()[0]?.id ?? '');
+
   readonly currentMaxTime = computed(() => this.currentType() === 'text' ? TEXT_SECONDS : MCQ_SECONDS);
   readonly timerPct = computed(() => Math.round((this.timeLeft() / this.currentMaxTime()) * 100));
   readonly isLastQuestion = computed(() => this.currentIndex() >= this.questions.length - 1);
@@ -88,8 +156,41 @@ export class AssessmentModalComponent implements OnChanges, OnDestroy {
   readonly selectedReviewItem = computed<AssessmentGradedAnswer | null>(() => {
     const r = this.result();
     if (!r?.answers?.length) return null;
-    return r.answers[this.selectedReviewIndex()] ?? r.answers[0] ?? null;
+    return r.answers[this.selectedReviewIndex()] ?? r.answers[0];
   });
+
+  /** Distinct weak skills extracted from missed assessment answers (zero extra AI tokens). */
+  readonly detectedWeakTopics = computed<string[]>(() => {
+    const attempt = this.result();
+    if (!attempt?.answers?.length) return [];
+    const missed = attempt.answers
+      .filter(ans => !ans.isCorrect || ans.score < 7)
+      .map(ans => (ans.targetSkill || '').trim())
+      .filter(Boolean);
+    return Array.from(new Set(missed)).slice(0, 6);
+  });
+
+  /** Navigates from Core Analysis Assessment Scorecard into a pre-filled 4-Week Prep Plan builder. */
+  launchTargetedPrepPlan(): void {
+    const queryParams: Record<string, string> = { fromAssessment: '1' };
+    if (this.resumeId) queryParams['resumeId'] = this.resumeId;
+    const cleanRole = (this.targetRole ?? '').trim();
+    if (cleanRole && !/^resume analysis report$/i.test(cleanRole)) {
+      queryParams['targetRole'] = cleanRole;
+    }
+    const weakTopics = this.detectedWeakTopics();
+    if (weakTopics.length > 0) queryParams['focusSkills'] = weakTopics.join(', ');
+    this.closeModal();
+    this.router.navigate(['/prep-plan'], { queryParams });
+  }
+
+  /** Navigates high-scoring candidates (>=80%) directly to a Strict Mock Interview challenge. */
+  launchStrictMock(): void {
+    const queryParams: Record<string, string> = { mode: 'technical', strict: '1' };
+    if (this.resumeId) queryParams['resumeId'] = this.resumeId;
+    this.closeModal();
+    this.router.navigate(['/interview'], { queryParams });
+  }
 
   readonly ringCircumference = 2 * Math.PI * 42;
   readonly ringDash = computed(() => {
@@ -98,6 +199,9 @@ export class AssessmentModalComponent implements OnChanges, OnDestroy {
   });
 
   ngOnChanges(changes: SimpleChanges): void {
+    if (changes['attempts']) {
+      this._attemptsSignal.set(Array.isArray(this.attempts) ? [...this.attempts] : []);
+    }
     if (changes['visible'] || changes['viewAttempt']) {
       if (this.visible) {
         if (this.viewAttempt) {
@@ -203,6 +307,58 @@ export class AssessmentModalComponent implements OnChanges, OnDestroy {
     return list.includes(optionIndex);
   }
 
+  onRadioSelect(event: CustomEvent<{ value: string; option: MiRadioOption }>): void {
+    const idx = Number(event?.detail?.value);
+    if (!Number.isInteger(idx) || idx < 0) return;
+    this.selectedOptions.update(map => ({ ...map, [this.currentIndex()]: [idx] }));
+  }
+
+  setCheckboxOption(optionIndex: number, checked: boolean): void {
+    const qIdx = this.currentIndex();
+    this.selectedOptions.update(map => {
+      const cur = map[qIdx] ?? [];
+      const next = checked
+        ? Array.from(new Set([...cur, optionIndex])).sort((a, b) => a - b)
+        : cur.filter(i => i !== optionIndex);
+      return { ...map, [qIdx]: next };
+    });
+  }
+
+  onAttemptTabChange(event: CustomEvent<{ value: string; tab: MiTabItem }>): void {
+    const id = event?.detail?.value;
+    if (!id) return;
+    const found = this.visibleAttempts().find(a => a.id === id);
+    if (found) {
+      this.result.set(found);
+      this.selectedReviewIndex.set(0);
+    }
+  }
+
+  retakeFromScorecard(): void {
+    if (!this.questions.length) return;
+    this._startFreshAssessment();
+  }
+
+  /** Clear human-readable status pill replacing confusing 10/10 vs 7/10 numeric labels. */
+  answerStatusLabel(ans: AssessmentGradedAnswer): string {
+    if (ans.questionType === 'text') {
+      return ans.isCorrect ? `Passed (${ans.score}/10)` : `Review (${ans.score}/10)`;
+    }
+    if (ans.isCorrect) return 'Correct';
+    if (ans.questionType === 'multi' && ans.score > 0) {
+      const totalRight = ans.correctOptionIndices?.length ?? 2;
+      const hits = (ans.selectedOptionIndices ?? []).filter(i => ans.correctOptionIndices?.includes(i)).length;
+      return `Partial (${hits}/${totalRight})`;
+    }
+    return 'Incorrect';
+  }
+
+  answerStatusTone(ans: AssessmentGradedAnswer): 'ok' | 'mid' | 'wrong' {
+    if (ans.isCorrect) return 'ok';
+    if (ans.score > 0) return 'mid';
+    return 'wrong';
+  }
+
   toggleOption(optionIndex: number): void {
     const qIdx = this.currentIndex();
     if (this.currentType() === 'single') {
@@ -269,6 +425,7 @@ export class AssessmentModalComponent implements OnChanges, OnDestroy {
     if (!this.isAuthenticated) {
       // Guest fallback: grade MCQs locally so guests still see a clean split scorecard
       const localAttempt = this._gradeLocallyForGuest(answers, durationSeconds);
+      this._attemptsSignal.update(list => [localAttempt, ...list.filter(a => a.id !== localAttempt.id)]);
       this.result.set(localAttempt);
       this.selectedReviewIndex.set(0);
       this.phase.set('scorecard');
@@ -279,6 +436,7 @@ export class AssessmentModalComponent implements OnChanges, OnDestroy {
     this.phase.set('submitting');
     this.api.submitAssessment({
       resumeId: this.resumeId,
+      chatSessionId: this.chatSessionId,
       questionSetId: this.questionSetId,
       questions: this.questions,
       answers,
@@ -286,6 +444,7 @@ export class AssessmentModalComponent implements OnChanges, OnDestroy {
       tabSwitches: this.tabSwitches(),
     }).subscribe({
       next: (attempt) => {
+        this._attemptsSignal.update(list => [attempt, ...list.filter(a => a.id !== attempt.id)]);
         this.result.set(attempt);
         this.selectedReviewIndex.set(0);
         this.phase.set('scorecard');
@@ -294,6 +453,7 @@ export class AssessmentModalComponent implements OnChanges, OnDestroy {
       error: (err) => {
         this.submitError.set(err?.error?.message ?? 'Could not save assessment right now. Showing local results.');
         const fallback = this._gradeLocallyForGuest(answers, durationSeconds);
+        this._attemptsSignal.update(list => [fallback, ...list.filter(a => a.id !== fallback.id)]);
         this.result.set(fallback);
         this.selectedReviewIndex.set(0);
         this.phase.set('scorecard');

@@ -50,6 +50,86 @@ public class JobService
     public static bool IsResumeOnlyMode(string? jobDescription)
         => string.IsNullOrWhiteSpace(jobDescription);
 
+    private static readonly HashSet<string> GenericJdHeadings = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "about the job", "about this job", "about the role", "about this role",
+        "job description", "position description", "role description",
+        "position overview", "role overview", "job overview", "overview",
+        "job summary", "role summary", "position summary", "summary",
+        "description", "company overview", "about us", "who we are",
+        "the role", "the opportunity", "job details", "introduction",
+        "what you'll do", "what you will do", "responsibilities",
+        "key responsibilities", "requirements", "qualifications",
+    };
+
+    private static readonly System.Text.RegularExpressions.Regex ProseSentencePrefix = new(
+        @"^(?:we\s+are|our\s+team|join\s+us|you\s+will|in\s+this\s+role|as\s+a\s+|we're\s+)",
+        System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.Compiled);
+
+    /// <summary>
+    /// Derives a concise, human-readable role title for a JD analysis:
+    /// - Pass 0: prefers explicit inferredRole when non-boilerplate.
+    /// - Pass 1: scans top lines for explicit `Job Title:` / `Role:` / `Position:` labels first.
+    /// - Pass 2: picks the first short non-boilerplate heading line (skipping LinkedIn `"About the job"` and prose intros).
+    /// </summary>
+    public static string? ExtractSmartJobTitle(string? jobDescription, string? inferredRole = null)
+    {
+        var cleanInferred = CleanCandidateHeading(inferredRole);
+        if (!string.IsNullOrWhiteSpace(cleanInferred))
+            return TruncateTitle(cleanInferred);
+
+        if (string.IsNullOrWhiteSpace(jobDescription)) return null;
+
+        var lines = jobDescription
+            .Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries)
+            .Select(l => l.Trim().TrimStart('#', '*', '-', '•', '–', '—').Trim())
+            .Where(l => l.Length >= 3)
+            .ToList();
+
+        // Pass 1: explicit labeled title anywhere near the top of the JD
+        foreach (var line in lines.Take(15))
+        {
+            var labelMatch = System.Text.RegularExpressions.Regex.Match(
+                line, @"^(?:job\s*title|role|position|title)\s*[:\-–]\s*(.+)$",
+                System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+            if (!labelMatch.Success) continue;
+            var labeled = CleanCandidateHeading(labelMatch.Groups[1].Value);
+            if (!string.IsNullOrWhiteSpace(labeled))
+                return TruncateTitle(labeled);
+        }
+
+        // Pass 2: first concise heading-like line (skip prose sentences like "We are looking for...")
+        foreach (var line in lines.Take(12))
+        {
+            if (line.Length > 85 || ProseSentencePrefix.IsMatch(line)) continue;
+            var candidate = CleanCandidateHeading(line);
+            if (!string.IsNullOrWhiteSpace(candidate))
+                return TruncateTitle(candidate);
+        }
+
+        // Pass 3: fallback to any non-boilerplate line
+        foreach (var line in lines.Take(6))
+        {
+            var candidate = CleanCandidateHeading(line);
+            if (!string.IsNullOrWhiteSpace(candidate))
+                return TruncateTitle(candidate);
+        }
+
+        return null;
+    }
+
+    private static string? CleanCandidateHeading(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw)) return null;
+        var normalized = raw.Trim().TrimEnd(':', '-', '–', '—').Trim();
+        if (normalized.Length < 3) return null;
+        if (GenericJdHeadings.Contains(normalized)) return null;
+        return normalized;
+    }
+
+    private static string TruncateTitle(string value, int maxLength = 56)
+        => value.Length > maxLength ? $"{value[..(maxLength - 1)].TrimEnd()}…" : value;
+
     public async Task<JobMatchResult> MatchJob(
         List<string> skills,
         string? jobDescription,
@@ -67,6 +147,7 @@ public class JobService
         var grounded = await _skillMatch.Analyze(skills, jd);
         if (grounded != null)
         {
+            grounded.InferredRole ??= ExtractSmartJobTitle(jd, null);
             _logger.LogInformation("[JobMatch] grounded score={Score} matched={M} gaps={G}",
                 grounded.MatchScore, (grounded.MatchedSkills as JsonArray)?.Count, (grounded.Gaps as JsonArray)?.Count);
             return grounded;
@@ -81,7 +162,8 @@ Job description:
 {jd.Substring(0, Math.Min(jd.Length, 3000))}
 
 ## Task
-Analyse how closely the candidate's skills match the job requirements. Be precise — not generous.
+1. Extract a crisp, human-readable job title / role name from the JD (e.g., ""Senior .NET & Angular Developer"", ""Staff Frontend Engineer — FinTech"", max 50 chars). NEVER use generic headings like ""About the job"" or ""Job Description"".
+2. Analyse how closely the candidate's skills match the job requirements. Be precise — not generous.
 
 ## Scoring rubric
 - 85–100: Candidate has 90%+ of required skills including all critical ones
@@ -93,6 +175,7 @@ Analyse how closely the candidate's skills match the job requirements. Be precis
 ## Format
 Return ONLY this JSON (no markdown fences, no explanation):
 {{
+  ""inferredRole"": ""Concise role title from the JD (max 50 chars)"",
   ""matchScore"": <integer 0-100>,
   ""matchedSkills"": [""skills the candidate has that directly appear in the JD""],
   ""missingSkills"": [""required skills from the JD the candidate lacks""],
@@ -104,6 +187,7 @@ Return ONLY this JSON (no markdown fences, no explanation):
 
         return new JobMatchResult
         {
+            InferredRole = ExtractSmartJobTitle(jd, result?["inferredRole"]?.ToString()),
             MatchScore = JsonUtil.Num(result, "matchScore"),
             MatchedSkills = result?["matchedSkills"]?.DeepClone() ?? new JsonArray(),
             MissingSkills = result?["missingSkills"]?.DeepClone() ?? new JsonArray(),

@@ -17,7 +17,8 @@ import { CommonApp } from 'src/app/core/services/common';
 import { AnalysisStateService } from 'src/app/core/services/analysis-state.service';
 import { FeatureFlagsService } from 'src/app/core/services/feature-flags.service';
 import { ChatSession } from 'src/app/core/services/chat.service';
-import { ConfirmModalComponent } from 'src/app/shared/components/confirm-modal/confirm-modal.component';
+import { extractSmartJdTitle } from 'src/app/core/utils/jd-title.util';
+import { MiHoverCard, miAlert } from '@mimas-ui/angular';
 
 interface AnalysisStep {
   key: 'resume' | 'jobMatch' | 'questions' | 'gap' | 'done';
@@ -41,7 +42,7 @@ interface PipelineLogEntry {
     CommonModule,
     FormsModule,
     RouterModule,
-    ConfirmModalComponent
+    MiHoverCard,
   ],
   templateUrl: './home.component.html',
   styleUrls: ['./home.component.scss'],
@@ -88,19 +89,23 @@ export class HomeComponent extends CommonApp implements OnInit, OnDestroy {
 
   private _elapsedTimer: ReturnType<typeof setInterval> | null = null;
   private _resetSub: Subscription | null = null;
+  private _streamSub: Subscription | null = null;
   private _demoTimer: ReturnType<typeof setInterval> | null = null;
 
   readonly maxSavedResumes = 3;
   readonly savedResumes = signal<SavedResumeSummary[]>([]);
   readonly selectedSavedResumeId = signal<string | null>(null);
-  readonly showResumeLimitModal = signal(false);
-  readonly confirmDeleteResume = signal<SavedResumeSummary | null>(null);
-  readonly confirmDeleteResumeMessage = computed(() => {
-    const r = this.confirmDeleteResume();
-    return r
-      ? `"${r.fileName || r.name || 'This resume'}" will be permanently removed from your saved resumes so you can upload a new one.`
-      : '';
-  });
+
+  /** Non-blocking "Continue Prep Plan" resume card shown at the top of /home for active learners. */
+  readonly nextPrepResumeBanner = signal<{
+    planId: string;
+    role: string;
+    week: number;
+    dayIndex: number;
+    topic: string;
+    completedCount: number;
+    totalCount: number;
+  } | null>(null);
 
   readonly isAuthenticated = computed(() => this.authService.role() === 'USER');
   readonly hasReachedResumeLimit = computed(
@@ -118,9 +123,10 @@ export class HomeComponent extends CommonApp implements OnInit, OnDestroy {
   readonly hasJd = computed(() => this.inputText().trim().length > 0);
 
   readonly targetRole = computed(() => {
-    const firstLine = this.lastJobDescription().split(/\r?\n/).map(line => line.trim()).find(Boolean);
-    if (firstLine) return firstLine.length > 58 ? `${firstLine.slice(0, 55)}…` : firstLine;
-    return this.jobMatch()?.inferredRole || 'Resume-Only Audit';
+    const inferred = (this.jobMatch()?.inferredRole ?? '').trim();
+    const extracted = extractSmartJdTitle(this.lastJobDescription(), inferred || null, 58);
+    if (extracted) return extracted;
+    return this.hasJd() ? 'Role Fit Analysis' : 'Resume-Only Audit';
   });
 
   readonly analysisSteps = signal<AnalysisStep[]>(this._freshSteps(true));
@@ -149,13 +155,6 @@ export class HomeComponent extends CommonApp implements OnInit, OnDestroy {
   readonly canSubmit = computed(
     () => (!!this.selectedFile() || !!this.selectedSavedResumeId()) && !this.isLoading()
   );
-
-  // confirm modal
-  readonly confirmDeleteSession = signal<{id: string, title: string} | null>(null);
-  readonly confirmDeleteMessage = computed(() =>{
-    const target = this.confirmDeleteSession();
-    return target ? target.title+" and all it's history will be permanently deleted." : "";
-  })
 
   // On-demand sample preview state
   readonly demoSamples = [
@@ -209,27 +208,77 @@ export class HomeComponent extends CommonApp implements OnInit, OnDestroy {
     });
     if (this.isAuthenticated()) {
       this._loadSavedResumes();
+      this._loadNextPrepPlanBanner();
     }
   }
 
+  /** Fetches the user's active prep plan to render a subtle non-blocking "Continue Day N" card on /home. */
+  private _loadNextPrepPlanBanner(): void {
+    if (!this.featureFlags.canAccess('prep-plan')) return;
+    this.aiChatService.getUserPrepPlans().subscribe({
+      next: ({ activePlan }) => {
+        if (!activePlan || activePlan.completedCount >= activePlan.totalCount) {
+          this.nextPrepResumeBanner.set(null);
+          return;
+        }
+        const done = new Set((activePlan.progress ?? []).map(item => `${item.week}-${item.taskIndex}`));
+        for (const week of [1, 2, 3, 4] as const) {
+          const days = week === 1 ? activePlan.week1 : week === 2 ? activePlan.week2 : week === 3 ? activePlan.week3 : activePlan.week4;
+          for (let dayIndex = 0; dayIndex < (days?.length ?? 0); dayIndex++) {
+            if (!done.has(`${week}-${dayIndex}`)) {
+              this.nextPrepResumeBanner.set({
+                planId: activePlan.id,
+                role: activePlan.targetRole,
+                week,
+                dayIndex,
+                topic: days[dayIndex]?.topic || `Week ${week}, Day ${dayIndex + 1}`,
+                completedCount: activePlan.completedCount,
+                totalCount: activePlan.totalCount,
+              });
+              return;
+            }
+          }
+        }
+      },
+      error: () => { /* non-fatal */ },
+    });
+  }
+
+  /** Loads saved resumes from the shared Signal cache first, falling back to GET /resume/mine. */
   private _loadSavedResumes(): void {
+    const cached = this.analysisState.getCachedSavedResumes();
+    if (cached) {
+      this.savedResumes.set(cached);
+      return;
+    }
     this.aiChatService.listSavedResumes().subscribe({
-      next: (list) => this.savedResumes.set(list ?? []),
+      next: (list) => {
+        const resumes = list ?? [];
+        this.analysisState.setCachedSavedResumes(resumes);
+        this.savedResumes.set(resumes);
+      },
       error: () => { /* non-fatal */ },
     });
   }
 
   ngOnDestroy(): void {
     this._stopElapsedTimer();
-    if (this._demoTimer) clearInterval(this._demoTimer);
-    if (this._resetSub) this._resetSub.unsubscribe();
+    if (this._demoTimer) {
+      clearInterval(this._demoTimer);
+      this._demoTimer = null;
+    }
+    this._resetSub?.unsubscribe();
+    this._resetSub = null;
+    // Unsubscribing active SSE aborts the fetch stream & triggers backend RequestAborted cancellation
+    this._streamSub?.unsubscribe();
+    this._streamSub = null;
   }
 
   // ── File upload handlers ────────────────────────────────────────────────────
 
   triggerFileInput(): void {
     if (this.hasReachedResumeLimit()) {
-      this.showResumeLimitModal.set(true);
+      void this._showResumeLimitAlert();
       return;
     }
     this.resumeInputRef?.nativeElement.click();
@@ -254,7 +303,7 @@ export class HomeComponent extends CommonApp implements OnInit, OnDestroy {
     event.preventDefault();
     this.isDragOver.set(false);
     if (this.hasReachedResumeLimit()) {
-      this.showResumeLimitModal.set(true);
+      void this._showResumeLimitAlert();
       return;
     }
     const file = event.dataTransfer?.files?.[0] ?? null;
@@ -275,20 +324,28 @@ export class HomeComponent extends CommonApp implements OnInit, OnDestroy {
     this.errorMessage.set(null);
   }
 
-  requestDeleteSavedResume(resume: SavedResumeSummary, event: Event): void {
+  /** Prompts via Mimas UI `miAlert` and removes a saved resume when confirmed. */
+  async requestDeleteSavedResume(resume: SavedResumeSummary, event: Event): Promise<void> {
     event.stopPropagation();
-    this.confirmDeleteResume.set(resume);
-  }
+    const label = resume.fileName || resume.name || 'This resume';
+    const confirmed = await miAlert({
+      variant: 'warning',
+      confirmVariant: 'danger',
+      title: 'Delete saved resume?',
+      message: `"${label}" will be permanently removed from your saved resumes so you can upload a new one.`,
+      confirmText: 'Delete',
+      cancelText: 'Keep it',
+      showCancel: true,
+      sound: false,
+    });
+    if (!confirmed) return;
 
-  confirmSavedResumeDelete(): void {
-    const target = this.confirmDeleteResume();
-    if (!target) return;
-    this.confirmDeleteResume.set(null);
-
-    this.aiChatService.deleteSavedResume(target.id).subscribe({
+    this.aiChatService.deleteSavedResume(resume.id).subscribe({
       next: () => {
-        this.savedResumes.update(list => list.filter(r => r.id !== target.id));
-        if (this.selectedSavedResumeId() === target.id) {
+        const remaining = this.savedResumes().filter(item => item.id !== resume.id);
+        this.savedResumes.set(remaining);
+        this.analysisState.setCachedSavedResumes(remaining);
+        if (this.selectedSavedResumeId() === resume.id) {
           this.selectedSavedResumeId.set(null);
         }
         this.alertService.showAlert('Saved resume removed.', 'success');
@@ -299,18 +356,22 @@ export class HomeComponent extends CommonApp implements OnInit, OnDestroy {
     });
   }
 
-  cancelSavedResumeDelete(): void {
-    this.confirmDeleteResume.set(null);
-  }
-
-  closeResumeLimitModal(): void {
-    this.showResumeLimitModal.set(false);
+  private async _showResumeLimitAlert(): Promise<void> {
+    await miAlert({
+      variant: 'warning',
+      confirmVariant: 'warning',
+      title: 'Maximum 3 saved resumes reached',
+      message: 'You can store up to 3 resumes at a time. Delete an older resume from your saved list below to upload a new one — or pick an existing resume to analyze against a new job description.',
+      confirmText: 'Got it',
+      showCancel: false,
+      sound: false,
+    });
   }
 
   private _handleFile(file: File | null): void {
     if (!file) return;
     if (this.hasReachedResumeLimit()) {
-      this.showResumeLimitModal.set(true);
+      void this._showResumeLimitAlert();
       return;
     }
     const isPdf = file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf');
@@ -332,38 +393,39 @@ export class HomeComponent extends CommonApp implements OnInit, OnDestroy {
     this.router.navigate(['/analysis', session.id]);
   }
 
-  deleteRecentSession(session: ChatSession, event: Event): void {
+  /** Prompts via Mimas UI `miAlert` and deletes a recent analysis session when confirmed. */
+  async deleteRecentSession(session: ChatSession, event: Event): Promise<void> {
     event.stopPropagation();
-    // implement delete handler here using the snippet provided in chat
-    this.confirmDeleteSession.set({id: session.id, title: session.title || 'this analysis'});
-  }
+    const label = session.title || 'this analysis';
+    const confirmed = await miAlert({
+      variant: 'warning',
+      confirmVariant: 'danger',
+      title: 'Delete analysis?',
+      message: `"${label}" and all its history will be permanently deleted.`,
+      confirmText: 'Delete',
+      cancelText: 'Keep it',
+      showCancel: true,
+      sound: false,
+    });
+    if (!confirmed) return;
 
-  confirmSessionDelete(): void{
-    const target = this.confirmDeleteSession();
-    if (!target) return;
-    this.confirmDeleteSession.set(null);
-
-    this.aiChatService.chatService.deleteSession(target.id).subscribe({
-      next: () =>{
-        this.aiChatService.chatService.chatSessions.update(list => 
-          list.filter(item => item.id != target.id)
+    this.aiChatService.chatService.deleteSession(session.id).subscribe({
+      next: () => {
+        this.aiChatService.chatService.chatSessions.update(list =>
+          list.filter(item => item.id !== session.id)
         );
-        if(this.aiChatService.chatService.selectedSessionId() === target.id){
+        if (this.aiChatService.chatService.selectedSessionId() === session.id) {
           this.aiChatService.chatService.deselectSession();
         }
-        if(this.analysisState.current()?.sessionId === target.id){
+        if (this.analysisState.current()?.sessionId === session.id) {
           this.analysisState.clear();
         }
-        this.alertService.showAlert('Analyses Deleted.', 'success');
+        this.alertService.showAlert('Analysis deleted.', 'success');
       },
       error: () => {
-        this.alertService.showAlert("Could not delete the analysis, Please try again.", "error");
-      }
-    })
-  }
-
-  cancelSessionDelete(): void{
-    this.confirmDeleteSession.set(null);
+        this.alertService.showAlert('Could not delete that analysis. Please try again.', 'error');
+      },
+    });
   }
 
   // ── Pipeline execution ──────────────────────────────────────────────────────
@@ -400,13 +462,15 @@ export class HomeComponent extends CommonApp implements OnInit, OnDestroy {
       ? this.aiChatService.streamCareerPipelineWithSavedResume(saved.id, jd)
       : this.aiChatService.streamCareerPipelineWithFile(file!, jd);
 
-    stream$.subscribe({
+    // Cancel any prior in-flight SSE stream before starting a new one
+    this._streamSub?.unsubscribe();
+    this._streamSub = stream$.subscribe({
       next: (event) => this._handleStreamEvent(event),
       error: (err) => {
         console.error('[Pipeline] stream error', err);
         const msg = err?.message || 'Something went wrong while analyzing your resume. Please try again.';
         if (msg.toLowerCase().includes('up to 3 saved resumes') || msg.toLowerCase().includes('maximum')) {
-          this.showResumeLimitModal.set(true);
+          void this._showResumeLimitAlert();
         } else {
           this.errorMessage.set(msg);
         }
@@ -451,6 +515,8 @@ export class HomeComponent extends CommonApp implements OnInit, OnDestroy {
           this._appendPipelineLog('Parsing resume PDF and extracting skills & experience.');
         } else if (event.status === 'completed') {
           this.resumeData.set(event.data);
+          // A new PDF may have been persisted — invalidate saved-resumes cache so counts stay accurate
+          this.analysisState.invalidateSavedResumes();
           this._setStepStatus('resume', 'done');
           this._setStepStatus('jobMatch', 'active');
           this._appendPipelineLog(`Resume parsed — ${event.data?.skillCount ?? event.data?.skills?.length ?? 0} skills identified.`);
@@ -553,12 +619,12 @@ export class HomeComponent extends CommonApp implements OnInit, OnDestroy {
     }
 
     const title = this.lastJobDescription().trim()
-      ? this.targetRole()
+      ? (extractSmartJdTitle(this.lastJobDescription(), match?.inferredRole, 56) || `Role Fit — ${this._cleanFileTitle(this.activeFileName())}`)
       : (match?.inferredRole
           ? `Resume Audit — ${match.inferredRole}`
           : `Resume Audit — ${this._cleanFileTitle(this.activeFileName())}`);
 
-    const results: any = {
+    const results = {
       title,
       resumeId: this.resumeData()?.id,
       matchScore: match?.matchScore,
@@ -708,10 +774,11 @@ export class HomeComponent extends CommonApp implements OnInit, OnDestroy {
   }
 
   private _createChatSessionForAnalysis(jobDescription: string, fileName?: string): void {
-    const firstLine = jobDescription.split(/\r?\n/).map(l => l.trim()).find(Boolean);
-    const title = firstLine
-      ? (firstLine.length > 52 ? `${firstLine.slice(0, 49)}…` : firstLine)
-      : `Resume Audit — ${this._cleanFileTitle(fileName)}`;
+    const smartTitle = extractSmartJdTitle(jobDescription, null, 52);
+    const title = smartTitle
+      ?? (jobDescription.trim()
+        ? `Role Fit — ${this._cleanFileTitle(fileName)}`
+        : `Resume Audit — ${this._cleanFileTitle(fileName)}`);
     this.aiChatService.chatService.createSession(title, jobDescription).subscribe({
       next: (res) => {
         const session = res?.data;

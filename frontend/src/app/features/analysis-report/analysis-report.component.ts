@@ -16,6 +16,7 @@ import { trigger, transition, style, animate } from '@angular/animations';
 import { CommonApp } from 'src/app/core/services/common';
 import { ActiveAnalysisPayload, AnalysisStateService } from 'src/app/core/services/analysis-state.service';
 import { FeatureFlagsService } from 'src/app/core/services/feature-flags.service';
+import { extractSmartJdTitle } from 'src/app/core/utils/jd-title.util';
 import {
   AssessmentAttempt,
   GapAnalysisData,
@@ -78,10 +79,19 @@ export class AnalysisReportComponent extends CommonApp implements OnInit, OnDest
   readonly isMatchingJd = signal(false);
   readonly matchJdError = signal<string | null>(null);
 
+  // On-demand Assessment retry (recovers cleanly if Step 3 AI timed out during peak load)
+  readonly isGeneratingQuestions = signal(false);
+  readonly generateQuestionsError = signal<string | null>(null);
+
   // Assessment modal + attempts history
   readonly attempts = signal<AssessmentAttempt[]>([]);
   readonly modalVisible = signal(false);
   readonly viewingAttempt = signal<AssessmentAttempt | null>(null);
+  readonly bestAttemptPercentage = computed(() => {
+    const list = this.attempts();
+    return list.length ? Math.max(...list.map(a => a.percentage)) : 0;
+  });
+  readonly latestAttempt = computed(() => this.attempts()[0] ?? null);
 
   private _paramSub: Subscription | null = null;
   private _isPromotingGuestReport = false;
@@ -134,7 +144,12 @@ export class AnalysisReportComponent extends CommonApp implements OnInit, OnDest
     this.modalVisible.set(false);
     this.viewingAttempt.set(null);
 
-    const cached = this.analysisState.current();
+    // Check both active payload AND per-session Signal cache to avoid redundant API round-trips
+    const cached = id === 'local'
+      ? this.analysisState.current()
+      : (this.analysisState.current()?.sessionId === id
+          ? this.analysisState.current()
+          : this.analysisState.getReportBySessionId(id));
     if (cached && (id === 'local' || cached.sessionId === id)) {
       this.sessionId.set(cached.sessionId);
       const jd = cached.jobDescription ?? '';
@@ -146,11 +161,7 @@ export class AnalysisReportComponent extends CommonApp implements OnInit, OnDest
       this.questionSetId.set(cached.questionSetId);
       this.gapAnalysis.set(cached.gapAnalysis);
       this.showAtsDetails.set(jd.trim().length === 0);
-      if (cached.resumeData?.id && this.isAuthenticated()) {
-        this._loadAttempts(cached.resumeData.id);
-      } else {
-        this.attempts.set([]);
-      }
+      this._hydrateAndFetchAttempts(cached.resumeData?.id ?? null, cached.sessionId);
 
       // Point #7: Seamless Guest Sign-In -> Auto-persist guest analysis into a real ChatSession
       // and unlock Tailor Bullets, Cover Letter & Sidebar History immediately!
@@ -195,18 +206,20 @@ export class AnalysisReportComponent extends CommonApp implements OnInit, OnDest
         this.questionSetId.set(null);
         this.gapAnalysis.set(null);
 
+        // Cache loaded session report in root Signal store so switching back is instant
+        this._syncReportCache();
+
         if (s.gapAnalysisId) {
           this.aiChatService.getGapAnalysis(s.gapAnalysisId).subscribe({
-            next: (gap) => this.gapAnalysis.set(gap),
+            next: (gap) => {
+              this.gapAnalysis.set(gap);
+              this._syncReportCache();
+            },
             error: () => { /* non-fatal */ },
           });
         }
 
-        if (s.resumeId) {
-          this._loadAttempts(s.resumeId);
-        } else {
-          this.attempts.set([]);
-        }
+        this._hydrateAndFetchAttempts(s.resumeId ?? null, s.id ?? id);
       },
       error: () => {
         this.isLoading.set(false);
@@ -232,6 +245,7 @@ export class AnalysisReportComponent extends CommonApp implements OnInit, OnDest
         const matchScore = match?.matchScore;
         const matchLevel = matchScore == null ? undefined : matchScore >= 70 ? 'High' : matchScore >= 45 ? 'Medium' : 'Low';
         this.aiChatService.chatService.saveAnalysisResults(newId, {
+          title,
           resumeId: cached.resumeData?.id,
           matchScore,
           matchLevel,
@@ -264,17 +278,105 @@ export class AnalysisReportComponent extends CommonApp implements OnInit, OnDest
     });
   }
 
-  private _loadAttempts(resumeId: string): void {
-    this.aiChatService.getAssessments(resumeId).subscribe({
-      next: (list) => this.attempts.set(list ?? []),
-      error: () => this.attempts.set([]),
+  private _attemptsCacheKey(resumeId: string | null, sessionId: string | null): string {
+    if (resumeId) return `resume:${resumeId}`;
+    if (sessionId) return `session:${sessionId}`;
+    return 'local';
+  }
+
+  /**
+   * Restores cached attempts instantly (eliminating flicker / lost attempts after navigating to
+   * Prep Plan & back) and refreshes from DB using resumeId or chatSessionId fallback.
+   */
+  private _hydrateAndFetchAttempts(resumeId: string | null, sessionId: string | null): void {
+    const key = this._attemptsCacheKey(resumeId, sessionId);
+    const cached = this.analysisState.getCachedAssessments(key);
+    this.attempts.set(cached ?? []);
+
+    if (!this.isAuthenticated()) return;
+    if (!resumeId && !sessionId) return;
+
+    this.aiChatService.getAssessments(resumeId, sessionId).subscribe({
+      next: (list) => {
+        const fetched = list ?? [];
+        // Keep locally recorded attempts merged if DB query returned empty while local state already has them
+        if (fetched.length > 0) {
+          this.attempts.set(fetched);
+          this.analysisState.setCachedAssessments(key, fetched);
+        } else if (!cached?.length) {
+          this.attempts.set([]);
+        }
+      },
+      error: () => {
+        // Keep cached attempts intact on transient error instead of wiping them to []
+      },
     });
   }
 
+  /** Opens the timed assessment modal when resume-grounded questions are ready. */
   startAssessment(): void {
     if (!this.questions().length) return;
     this.viewingAttempt.set(null);
     this.modalVisible.set(true);
+  }
+
+  /**
+   * On-demand recovery when Step 3 question generation failed during peak AI load:
+   * regenerates resume-grounded questions, updates the local Signal cache, and persists
+   * them back to the user's ChatSession so refreshing keeps the assessment unlocked.
+   */
+  retryGenerateAssessment(): void {
+    const resumeId = this.resumeData()?.id;
+    if (!resumeId || this.isGeneratingQuestions()) return;
+
+    if (!this.isAuthenticated()) {
+      this.generateQuestionsError.set('Sign in to generate assessment questions for this report.');
+      return;
+    }
+
+    const fallbackSkills = [
+      ...(this.resumeData()?.skills ?? []),
+      ...(this.jobMatch()?.matchedSkills ?? []),
+      ...(this.jobMatch()?.missingSkills ?? []),
+    ].filter((skill, idx, arr) => !!skill?.trim() && arr.indexOf(skill) === idx);
+
+    this.isGeneratingQuestions.set(true);
+    this.generateQuestionsError.set(null);
+
+    this.aiChatService.generateQuestions(fallbackSkills, resumeId).subscribe({
+      next: (response) => {
+        const rawList = response?.data?.questions ?? [];
+        const normalized = this._normalizeQuestions(rawList);
+        this.isGeneratingQuestions.set(false);
+
+        if (normalized.length === 0) {
+          this.generateQuestionsError.set('AI returned no questions right now. Please try again in a moment.');
+          return;
+        }
+
+        this.questions.set(normalized);
+        this.questionSetId.set(response?.data?.id ?? null);
+        this._syncReportCache();
+
+        const activeSessionId = this.sessionId();
+        if (activeSessionId && this.isAuthenticated()) {
+          this.aiChatService.chatService.saveAnalysisResults(activeSessionId, {
+            questions: normalized,
+          }).subscribe({ error: () => { /* non-fatal */ } });
+        }
+
+        this.alertService.showAlert(
+          `${normalized.length} resume-grounded assessment questions are ready!`,
+          'success',
+        );
+      },
+      error: (err) => {
+        this.isGeneratingQuestions.set(false);
+        this.generateQuestionsError.set(
+          err?.error?.message || 'Could not generate assessment questions right now. Please try again shortly.',
+        );
+      },
+    });
   }
 
   viewAttemptScorecard(attempt: AssessmentAttempt): void {
@@ -282,8 +384,20 @@ export class AnalysisReportComponent extends CommonApp implements OnInit, OnDest
     this.modalVisible.set(true);
   }
 
+  openAttemptsModal(): void {
+    const latest = this.latestAttempt();
+    if (!latest) return;
+    this.viewingAttempt.set(latest);
+    this.modalVisible.set(true);
+  }
+
   onAssessmentCompleted(attempt: AssessmentAttempt): void {
-    this.attempts.update(list => [attempt, ...list.filter(a => a.id !== attempt.id)]);
+    const key = this._attemptsCacheKey(this.resumeData()?.id ?? null, this.sessionId());
+    this.attempts.update(list => {
+      const next = [attempt, ...list.filter(a => a.id !== attempt.id)];
+      this.analysisState.setCachedAssessments(key, next);
+      return next;
+    });
   }
 
   onModalClosed(): void {
@@ -307,7 +421,7 @@ export class AnalysisReportComponent extends CommonApp implements OnInit, OnDest
       next: (res) => {
         const match = res?.jobMatch ?? null;
         const gap = res?.gapAnalysis ?? null;
-        const nextTitle = this._deriveTitle(jd, this.resumeData()?.name, undefined);
+        const nextTitle = this._deriveTitle(jd, match?.inferredRole || this.resumeData()?.name, undefined);
 
         this.jobDescription.set(jd);
         if (match) this.jobMatch.set(match);
@@ -333,12 +447,14 @@ export class AnalysisReportComponent extends CommonApp implements OnInit, OnDest
         const sid = this.sessionId();
         if (sid && this.isAuthenticated()) {
           this.aiChatService.chatService.chatSessions.update(list =>
-            list.map(s => s.id === sid
-              ? { ...s, title: nextTitle, matchScore: match?.matchScore ?? s.matchScore, gapAnalysisId: gap?.id ?? s.gapAnalysisId }
-              : s)
+            list.map(session => session.id === sid
+              ? { ...session, title: nextTitle, matchScore: match?.matchScore ?? session.matchScore, gapAnalysisId: gap?.id ?? session.gapAnalysisId }
+              : session)
           );
         }
         this.alertService.showAlert('Job description scored — Role Fit & Tailoring unlocked!', 'success');
+        // Smoothly scroll back up to the updated Role Fit & Analyzed Skills hero section
+        this._scrollReportToTop();
       },
       error: (err) => {
         this.isMatchingJd.set(false);
@@ -362,10 +478,38 @@ export class AnalysisReportComponent extends CommonApp implements OnInit, OnDest
     return m > 0 ? `${m}m ${s.toString().padStart(2, '0')}s` : `${s}s`;
   }
 
+  /** Scrolls the active shell viewport (`.content-body` or window) cleanly back to the top hero card. */
+  private _scrollReportToTop(): void {
+    if (typeof document === 'undefined') return;
+    requestAnimationFrame(() => {
+      const scrollContainer = document.querySelector('.content-body');
+      if (scrollContainer && typeof scrollContainer.scrollTo === 'function') {
+        scrollContainer.scrollTo({ top: 0, behavior: 'smooth' });
+      }
+      if (typeof window !== 'undefined' && typeof window.scrollTo === 'function') {
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      }
+    });
+  }
+
+  /** Mirrors current report signals into the root Signal cache (and sessionStorage for active view). */
+  private _syncReportCache(): void {
+    const current = this.analysisState.current();
+    this.analysisState.setAnalysis({
+      sessionId: this.sessionId(),
+      fileName: current?.fileName ?? '',
+      jobDescription: this.jobDescription(),
+      resumeData: this.resumeData(),
+      jobMatch: this.jobMatch(),
+      questions: this.questions(),
+      questionSetId: this.questionSetId(),
+      gapAnalysis: this.gapAnalysis(),
+      roadmapData: current?.roadmapData ?? null,
+    });
+  }
+
   private _deriveTitle(jd?: string, name?: string, fileName?: string): string {
-    const firstLine = (jd ?? '').split(/\r?\n/).map(l => l.trim()).find(Boolean);
-    if (firstLine) return firstLine.length > 64 ? `${firstLine.slice(0, 61)}…` : firstLine;
-    return name || fileName || 'Resume Analysis Report';
+    return extractSmartJdTitle(jd, name, 64) || fileName || 'Resume Analysis Report';
   }
 
   private _normalizeQuestions(raw: any): InterviewQuestion[] {

@@ -136,45 +136,67 @@
           @if (questionFormatCounts().text > 0) {
           <span>{{ questionFormatCounts().text }} Written</span>
           }
-          <span><span class="material-icons">timer</span> 45s–90s / Q</span>
+          <span><span class="material-icons">timer</span> {{ questionFormatCounts().text > 0 ? '45s–90s / Q' : '45s / Q' }}</span>
         </div>
         }
       </div>
 
       <div class="ar-assessment-hero__cta">
+        @if (questions().length > 0) {
         <button type="button" class="ar-btn ar-btn--primary ar-btn--lg"
-          [disabled]="questions().length === 0"
           (click)="startAssessment()">
           <span class="material-icons" aria-hidden="true">play_arrow</span>
           {{ attempts().length > 0 ? 'Retake Assessment' : 'Start Assessment' }}
         </button>
+        } @else if (resumeData()?.id && isAuthenticated()) {
+        <button type="button" class="ar-btn ar-btn--primary ar-btn--lg"
+          [disabled]="isGeneratingQuestions()"
+          (click)="retryGenerateAssessment()">
+          <span class="material-icons" [class.ar-spin]="isGeneratingQuestions()" aria-hidden="true">
+            {{ isGeneratingQuestions() ? 'sync' : 'refresh' }}
+          </span>
+          {{ isGeneratingQuestions() ? 'Generating Assessment…' : 'Generate Assessment' }}
+        </button>
+        } @else {
+        <button type="button" class="ar-btn ar-btn--primary ar-btn--lg" disabled>
+          <span class="material-icons" aria-hidden="true">play_arrow</span>
+          Start Assessment
+        </button>
+        }
       </div>
     </div>
 
-    @if (attempts().length > 0) {
-    <div class="ar-attempts">
-      <h3 class="ar-attempts__title">Recorded attempts</h3>
-      <div class="ar-attempts__list">
-        @for (attempt of attempts(); track attempt.id; let i = $index) {
-        <div class="ar-attempt-row">
-          <div class="ar-attempt-row__main">
-            <strong>Attempt #{{ attempts().length - i }}</strong>
-            <span class="ar-attempt-score"
-              [class.ar-attempt-score--high]="attempt.percentage >= 75"
-              [class.ar-attempt-score--mid]="attempt.percentage >= 50 && attempt.percentage < 75">
-              {{ attempt.percentage }}% ({{ attempt.correctCount }}/{{ attempt.totalQuestions }})
-            </span>
-            <span class="ar-attempt-meta">{{ formatDuration(attempt.durationSeconds) }}</span>
-            @if (attempt.tabSwitches > 0) {
-            <span class="ar-attempt-meta ar-attempt-meta--warn">{{ attempt.tabSwitches }} tab switch{{ attempt.tabSwitches === 1 ? '' : 'es' }}</span>
-            }
-            <span class="ar-attempt-meta">{{ attempt.completedAt | date:'mediumDate' }}</span>
-          </div>
-          <button type="button" class="ar-btn ar-btn--ghost" (click)="viewAttemptScorecard(attempt)">
-            <span class="material-icons" aria-hidden="true">analytics</span> View Scorecard
-          </button>
-        </div>
+    @if (questions().length === 0) {
+      @if (generateQuestionsError()) {
+      <p class="ar-inline-error" role="alert">{{ generateQuestionsError() }}</p>
+      } @else {
+      <p class="ar-assessment-note">
+        @if (resumeData()?.id && isAuthenticated()) {
+          Assessment questions didn't finish generating during initial analysis (usually due to brief peak AI demand). Click <strong>Generate Assessment</strong> above to create them now without re-uploading your resume.
+        } @else {
+          Sign in or re-run analysis to unlock your resume-grounded assessment.
         }
+      </p>
+      }
+    }
+
+    @if (latestAttempt(); as latest) {
+    <div class="ar-attempts">
+      <div class="ar-attempt-row">
+        <div class="ar-attempt-row__main">
+          <strong>{{ attempts().length }} {{ attempts().length === 1 ? 'Attempt' : 'Attempts' }} Recorded</strong>
+          <span class="ar-attempt-score"
+            [class.ar-attempt-score--high]="bestAttemptPercentage() >= 75"
+            [class.ar-attempt-score--mid]="bestAttemptPercentage() >= 50 && bestAttemptPercentage() < 75">
+            Best {{ bestAttemptPercentage() }}%
+          </span>
+          <span class="ar-attempt-meta">Latest: {{ latest.percentage }}% ({{ latest.correctCount }}/{{ latest.totalQuestions }})</span>
+          <span class="ar-attempt-meta">{{ latest.completedAt | date:'mediumDate' }}</span>
+        </div>
+        <button type="button" class="ar-btn ar-btn--ghost" (click)="openAttemptsModal()">
+          <span class="material-icons" aria-hidden="true">analytics</span>
+          {{ attempts().length > 1 ? 'View Past Attempts (' + (attempts().length > 3 ? 'Latest 3' : attempts().length) + ')' : 'View Scorecard' }}
+        </button>
       </div>
     </div>
     }
@@ -279,8 +301,11 @@
   [visible]="modalVisible()"
   [questions]="questions()"
   [resumeId]="resumeData()?.id ?? null"
+  [chatSessionId]="sessionId()"
+  [targetRole]="title()"
   [questionSetId]="questionSetId()"
   [isAuthenticated]="isAuthenticated()"
+  [attempts]="attempts()"
   [viewAttempt]="viewingAttempt()"
   (completed)="onAssessmentCompleted($event)"
   (closed)="onModalClosed()">
