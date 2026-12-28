@@ -59,6 +59,7 @@ export class NotificationService {
 
   private _usageNotes(s: BillingSummary): AppNotification[] {
     const out: AppNotification[] = [];
+    if (!s?.usage) return out;
     const metrics: { key: keyof BillingSummary['usage']; label: string }[] = [
       { key: 'resumeAnalysis', label: 'analyses' },
       { key: 'mockInterview',  label: 'mock interviews' },
@@ -85,7 +86,9 @@ export class NotificationService {
   }
 
   private _planNote(s: BillingSummary): AppNotification | null {
-    if (s.plan === 'free') {
+    const plan = typeof s?.plan === 'string' ? s.plan.trim() : '';
+    if (!plan) return null;
+    if (plan === 'free') {
       return {
         id: 'plan-free', type: 'plan', level: 'info', icon: 'rocket_launch',
         title: 'You’re on the Free plan',
@@ -94,8 +97,8 @@ export class NotificationService {
     }
     // Paid plans: a positive status note. Expiry reminders will appear here once billing is wired.
     return {
-      id: `plan-${s.plan}`, type: 'plan', level: 'info', icon: 'verified',
-      title: `Your ${s.plan[0].toUpperCase() + s.plan.slice(1)} plan is active`,
+      id: `plan-${plan}`, type: 'plan', level: 'info', icon: 'verified',
+      title: `Your ${plan[0].toUpperCase() + plan.slice(1)} plan is active`,
       body: 'Enjoy premium features. We’ll remind you here before it renews.',
     };
   }

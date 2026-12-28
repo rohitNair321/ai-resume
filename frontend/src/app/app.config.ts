@@ -5,25 +5,15 @@ import { provideHttpClient, withFetch, withInterceptors } from '@angular/common/
 import { provideAnimations } from '@angular/platform-browser/animations';
 import { CommonModule } from '@angular/common';
 import { ReactiveFormsModule, FormsModule } from '@angular/forms';
-import { CardModule } from 'primeng/card';
 import { DialogModule } from '@angular/cdk/dialog';
 import { authInterceptor } from './core/interceptors/app.interceptor';
-import { providePrimeNG } from 'primeng/config';
-import Aura from '@primeng/themes/aura';
-import { provideMarkdown } from 'ngx-markdown';
 import { AuthService } from './auth/services/auth.service';
 import { provideHighcharts } from 'highcharts-angular';
 import { catchError, firstValueFrom, of } from 'rxjs';
 
 export const appConfig: ApplicationConfig = {
   providers: [
-    provideMarkdown(),
     provideHighcharts(),
-    providePrimeNG({ 
-            theme: {
-                preset: Aura
-            }
-        }),
     provideRouter(
       routes, 
       withHashLocation(),
@@ -40,7 +30,6 @@ export const appConfig: ApplicationConfig = {
       CommonModule,
       ReactiveFormsModule,
       FormsModule,
-      CardModule,
       DialogModule
     ),
     // Restore user session (or redeem one-time Google OAuth code) before Angular activates routes.

@@ -169,4 +169,24 @@ public class AiFailoverTests
         var ordered = breaker.OrderCandidates(new[] { "gemini", "groq", "openrouter" });
         Assert.Equal(new[] { "groq", "openrouter", "gemini" }, ordered);
     }
+
+    [Fact]
+    public async Task AllProvidersExhausted_ThrowsFriendly503ApiException()
+    {
+        var breaker = new AiProviderCircuitBreaker();
+        var handler = new StubHandler((_, _) => new HttpResponseMessage(HttpStatusCode.TooManyRequests)
+        {
+            Content = new StringContent("{\"error\":{\"message\":\"rate limit\"}}"),
+        });
+
+        var cfg = new ConfigurationBuilder().AddInMemoryCollection(BaseCloudConfig()).Build();
+        var ai = new AiService(new StubFactory(handler), cfg, new AiTier(), NullLogger<AiService>.Instance, circuitBreaker: breaker);
+
+        var ex = await Assert.ThrowsAsync<ResumeAnalyzer.Api.Common.ApiException>(() =>
+            ai.Generate("Reasoner", "exhausted prompt"));
+
+        Assert.Equal(503, ex.StatusCode);
+        Assert.Contains("high AI demand", ex.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(new[] { "gemini.test", "groq.test", "openrouter.test" }, handler.RequestedHosts);
+    }
 }

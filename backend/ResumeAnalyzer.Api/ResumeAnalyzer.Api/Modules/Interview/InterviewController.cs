@@ -1,6 +1,7 @@
 using System.ComponentModel.DataAnnotations;
 using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using ResumeAnalyzer.Api.Common;
 using ResumeAnalyzer.Api.Config;
 using ResumeAnalyzer.Api.Modules.Auth;
@@ -10,10 +11,10 @@ namespace ResumeAnalyzer.Api.Modules.Interview;
 
 public class QuestionDto
 {
-    [Required, MaxLength(100)] public List<string> Skills { get; set; } = new();
+    [MaxLength(100)] public List<string>? Skills { get; set; }
     [Range(1, QuestionDefaults.AbsoluteMax)] public int? Count { get; set; }
-    public string? Difficulty { get; set; }
-    public string? ResumeId { get; set; }
+    [MaxLength(40)] public string? Difficulty { get; set; }
+    [Required, MaxLength(128)] public string? ResumeId { get; set; }
 }
 
 public class EvaluateAnswerDto
@@ -76,6 +77,7 @@ public class AssessmentAnswerInputDto
 public class SubmitAssessmentDto
 {
     [MaxLength(128)] public string? ResumeId { get; set; }
+    [MaxLength(128)] public string? ChatSessionId { get; set; }
     [MaxLength(128)] public string? QuestionSetId { get; set; }
     public JsonNode? Questions { get; set; }
     [Required, MaxLength(50)] public List<AssessmentAnswerInputDto> Answers { get; set; } = new();
@@ -105,6 +107,7 @@ public class InterviewController : ControllerBase
 
     [HttpPost("questions")]
     [AuthGuard]
+    [EnableRateLimiting("ai")]
     public async Task<IActionResult> GetQuestions([FromBody] QuestionDto body)
     {
         var userId = HttpContext.RequiredUser().Id;
@@ -126,6 +129,7 @@ public class InterviewController : ControllerBase
 
     [HttpPost("evaluate-answer")]
     [AuthGuard]
+    [EnableRateLimiting("ai")]
     public async Task<IActionResult> EvaluateAnswer([FromBody] EvaluateAnswerDto body)
     {
         _aiTier.Premium = await _plans.IsPremium(HttpContext.RequiredUser().Id);
@@ -135,6 +139,7 @@ public class InterviewController : ControllerBase
     // Phase 14.2 — AI code review for coding-type questions (Monaco pane).
     [HttpPost("review-code")]
     [AuthGuard]
+    [EnableRateLimiting("ai")]
     public async Task<IActionResult> ReviewCode([FromBody] ReviewCodeDto body)
     {
         _aiTier.Premium = await _plans.IsPremium(HttpContext.RequiredUser().Id);
@@ -158,6 +163,7 @@ public class InterviewController : ControllerBase
 
     [HttpPost("review/attempt")]
     [AuthGuard]
+    [EnableRateLimiting("ai")]
     public async Task<IActionResult> SubmitReviewAttempt([FromBody] ReviewAttemptDto body)
     {
         if (string.IsNullOrWhiteSpace(body.Answer)) throw new BadRequestException("Answer cannot be empty");
@@ -170,6 +176,7 @@ public class InterviewController : ControllerBase
 
     [HttpPost("assessment/submit")]
     [AuthGuard]
+    [EnableRateLimiting("ai")]
     public async Task<IActionResult> SubmitAssessment([FromBody] SubmitAssessmentDto body)
     {
         var userId = HttpContext.RequiredUser().Id;
@@ -180,10 +187,12 @@ public class InterviewController : ControllerBase
 
     [HttpGet("assessments")]
     [AuthGuard]
-    public async Task<IActionResult> GetAssessments([FromQuery] string? resumeId = null)
+    public async Task<IActionResult> GetAssessments(
+        [FromQuery] string? resumeId = null,
+        [FromQuery] string? chatSessionId = null)
     {
         var userId = HttpContext.RequiredUser().Id;
-        var data = await _interviewService.GetAssessments(userId, resumeId);
+        var data = await _interviewService.GetAssessments(userId, resumeId, chatSessionId);
         return Ok(new { statusCode = 200, message = "Assessment attempts fetched", data });
     }
 
@@ -191,6 +200,7 @@ public class InterviewController : ControllerBase
 
     [HttpPost("session/start")]
     [AuthGuard]
+    [EnableRateLimiting("ai")]
     public async Task<IActionResult> StartSession([FromBody] StartSessionDto body)
     {
         var userId = HttpContext.RequiredUser().Id;
@@ -206,6 +216,7 @@ public class InterviewController : ControllerBase
 
     [HttpPost("session/{id}/answer")]
     [AuthGuard]
+    [EnableRateLimiting("ai")]
     public async Task<IActionResult> SubmitAnswer(string id, [FromBody] SubmitAnswerDto body)
     {
         var userId = HttpContext.RequiredUser().Id;
@@ -218,6 +229,7 @@ public class InterviewController : ControllerBase
 
     [HttpPost("session/{id}/follow-up")]
     [AuthGuard]
+    [EnableRateLimiting("ai")]
     public async Task<IActionResult> SubmitFollowUp(string id, [FromBody] SubmitFollowUpDto body)
     {
         var userId = HttpContext.RequiredUser().Id;

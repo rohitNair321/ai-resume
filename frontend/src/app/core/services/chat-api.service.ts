@@ -174,7 +174,7 @@ export interface AssessmentAttempt {
 export interface QuestionResponse {
   statusCode?: number;
   message?: string;
-  data?: { questions?: string[] | InterviewQuestion[] };
+  data?: { id?: string; questions?: string[] | InterviewQuestion[] };
   questions?: string[] | InterviewQuestion[];
 }
 
@@ -205,7 +205,9 @@ export interface PrepPlanConcept {
   whyUseIt?: string;
   whereUsed?: string;
   benefitsAndImpact?: string;
+  fileName?: string;
   codeSnippet?: string;
+  codeWalkthrough?: string[];
   keyTakeaway?: string;
 }
 
@@ -215,6 +217,7 @@ export interface PrepPlanQa {
 }
 
 export interface PrepPlanQuizQuestion {
+  conceptTag?: string;
   question: string;
   options: string[];
   correctIndex: number;
@@ -555,10 +558,13 @@ export class ChatApiService {
 
   // ── Interview ───────────────────────────────────────────────────────────────
 
-  generateQuestions(skills: string[]): Observable<QuestionResponse> {
+  /** Generates resume-grounded assessment questions (used by initial pipeline and on-demand report retry). */
+  generateQuestions(skills: string[], resumeId?: string | null): Observable<QuestionResponse> {
+    const payload: Record<string, unknown> = { skills };
+    if (resumeId) payload['resumeId'] = resumeId;
     return this.http.post<QuestionResponse>(
       `${this.api.interview}/questions`,
-      { skills },
+      payload,
       { withCredentials: true }
     );
   }
@@ -830,10 +836,15 @@ export class ChatApiService {
       .pipe(map(r => r?.data ?? r));
   }
 
-  getPrepPlanStudySheet(planId: string, week: number, taskIndex: number): Observable<{ cached: boolean; studyGuide: PrepPlanStudyGuide }> {
+  getPrepPlanStudySheet(
+    planId: string,
+    week: number,
+    taskIndex: number,
+    forceRegenerate = false,
+  ): Observable<{ cached: boolean; studyGuide: PrepPlanStudyGuide }> {
     return this.http.post<any>(
       `${this.api.career}/prep-plan/${encodeURIComponent(planId)}/study-sheet`,
-      { week, taskIndex },
+      { week, taskIndex, forceRegenerate },
       { withCredentials: true },
     ).pipe(map(r => r?.data ?? r));
   }
@@ -857,10 +868,25 @@ export class ChatApiService {
     taskIndex: number,
     selections: number[],
     timedOut: boolean,
-  ): Observable<{ attempt: PrepPlanQuizAttempt; quizAttempts: PrepPlanQuizAttempt[]; completed: boolean }> {
+  ): Observable<{ attempt: PrepPlanQuizAttempt; quizAttempts: PrepPlanQuizAttempt[]; passed?: boolean; completed: boolean }> {
     return this.http.post<any>(
       `${this.api.career}/prep-plan/${encodeURIComponent(planId)}/day-quiz/attempt`,
       { week, taskIndex, selections, timedOut },
+      { withCredentials: true },
+    ).pipe(map(r => r?.data ?? r));
+  }
+
+  /** Asks a focused plain-English doubt scoped to one concept (daily quota-capped). */
+  askPrepPlanDoubt(
+    planId: string,
+    week: number,
+    taskIndex: number,
+    conceptTitle: string,
+    question: string,
+  ): Observable<{ answer: string; miniExample?: string; remainingToday: number; dailyLimit: number }> {
+    return this.http.post<any>(
+      `${this.api.career}/prep-plan/${encodeURIComponent(planId)}/doubt`,
+      { week, taskIndex, conceptTitle, question },
       { withCredentials: true },
     ).pipe(map(r => r?.data ?? r));
   }
@@ -927,6 +953,7 @@ export class ChatApiService {
   // ── Proctored Batch Assessment Submission & History ─────────────────────────
   submitAssessment(dto: {
     resumeId?: string | null;
+    chatSessionId?: string | null;
     questionSetId?: string | null;
     questions: InterviewQuestion[];
     answers: AssessmentAnswerInput[];
@@ -940,8 +967,11 @@ export class ChatApiService {
     ).pipe(map(r => r?.data ?? r));
   }
 
-  getAssessments(resumeId?: string | null): Observable<AssessmentAttempt[]> {
-    const q = resumeId ? `?resumeId=${encodeURIComponent(resumeId)}` : '';
+  getAssessments(resumeId?: string | null, chatSessionId?: string | null): Observable<AssessmentAttempt[]> {
+    const params: string[] = [];
+    if (resumeId) params.push(`resumeId=${encodeURIComponent(resumeId)}`);
+    if (chatSessionId) params.push(`chatSessionId=${encodeURIComponent(chatSessionId)}`);
+    const q = params.length ? `?${params.join('&')}` : '';
     return this.http.get<any>(
       `${this.api.interview}/assessments${q}`,
       { withCredentials: true },

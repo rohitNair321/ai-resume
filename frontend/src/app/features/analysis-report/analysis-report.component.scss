@@ -458,10 +458,31 @@
   color: var(--text-muted);
 }
 
+.ar-assessment-note {
+  margin: 0.75rem 0 0;
+  font-size: 0.84rem;
+  color: var(--text-secondary);
+  line-height: 1.5;
+}
+
+.ar-inline-error {
+  margin: 0.75rem 0 0;
+  font-size: 0.84rem;
+  font-weight: 500;
+  color: var(--error, #dc2626);
+  line-height: 1.5;
+}
+
 .ar-spin {
   animation: arSpin 0.9s linear infinite;
 }
 
 @keyframes arSpin {
   to { transform: rotate(360deg); }
+}
+
+@media (max-width: 768px) {
+  .ar-add-jd__input {
+    font-size: 16px;
+  }
 }

@@ -2,9 +2,6 @@ import { CommonModule } from '@angular/common';
 import { Component, computed, Injector } from '@angular/core';
 import { FormsModule, ReactiveFormsModule } from '@angular/forms';
 import { RouterModule } from '@angular/router';
-import { ButtonModule } from 'primeng/button';
-import { CardModule } from 'primeng/card';
-import { RadioButtonModule } from 'primeng/radiobutton';
 import { CommonApp } from 'src/app/core/services/common';
 
 @Component({
@@ -14,9 +11,6 @@ import { CommonApp } from 'src/app/core/services/common';
     CommonModule,
     FormsModule,
     ReactiveFormsModule,
-    CardModule,
-    RadioButtonModule,
-    ButtonModule,
     RouterModule
   ],
   templateUrl: './footer.component.html',

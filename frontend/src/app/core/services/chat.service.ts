@@ -2,6 +2,9 @@ import { Injectable, inject, signal, computed } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { environment } from 'src/environments/environments';
 import { Observable, BehaviorSubject, Subject } from 'rxjs';
+import { tap } from 'rxjs/operators';
+import { AnalysisStateService } from './analysis-state.service';
+import { extractSmartJdTitle } from '../utils/jd-title.util';
 
 export interface ChatSession {
   id: string;
@@ -26,6 +29,7 @@ export interface ChatSession {
 })
 export class ChatService {
   private readonly http = inject(HttpClient);
+  private readonly analysisState = inject(AnalysisStateService);
   private readonly apiBaseUrl = environment.apiBaseUrl;
   private readonly apiEndpoint = `${this.apiBaseUrl}/chat`;
   private readonly httpOptions = { withCredentials: true };
@@ -46,35 +50,17 @@ export class ChatService {
   // ── Create a new chat session ────────────────────────────────────────────────
 
   createSession(title: string = 'New Chat', jobDescription?: string): Observable<any> {
-    // Generate chat title from job description if provided
-    let chatTitle = title;
-    if (jobDescription) {
-      chatTitle = this.generateChatName(jobDescription);
-    }
+    const trimmedTitle = (title ?? '').trim();
+    const hasCallerTitle = trimmedTitle.length > 0 && trimmedTitle !== 'New Chat';
+    const chatTitle = hasCallerTitle
+      ? trimmedTitle
+      : (extractSmartJdTitle(jobDescription, null, 52) ?? (jobDescription ? 'Role Fit Analysis' : 'New Chat'));
 
     return this.http.post(
       `${this.apiEndpoint}/sessions`,
       { title: chatTitle, jobDescription },
       this.httpOptions
     );
-  }
-
-  // ── Generate chat name from job description ───────────────────────────────────
-
-  private generateChatName(jobDescription: string): string {
-    // Extract job title or role from first 100 chars
-    const lines = jobDescription.trim().split('\n');
-    const firstLine = lines[0];
-
-    // Look for job title patterns
-    const jobTitleMatch = firstLine.match(/(?:Senior |Junior |Lead |Principal )?([^-,\n]+)(?:Developer|Engineer|Manager|Architect|Analyst|Designer|Specialist)/i);
-    if (jobTitleMatch) {
-      return `Interview: ${jobTitleMatch[1].trim()}`;
-    }
-
-    // Fallback: use first 30 characters of job description
-    const truncated = firstLine.substring(0, 40).trim();
-    return `Interview: ${truncated}${truncated.length >= 40 ? '...' : ''}`;
   }
 
   // ── Get all chat sessions ────────────────────────────────────────────────────
@@ -121,6 +107,11 @@ export class ChatService {
     return this.http.delete(
       `${this.apiEndpoint}/sessions/${sessionId}`,
       this.httpOptions
+    ).pipe(
+      tap(() => {
+        this.analysisState.invalidateReport(sessionId);
+        this.analysisState.invalidateSavedResumes();
+      }),
     );
   }
 
@@ -141,11 +132,14 @@ export class ChatService {
   clearSessions(): void {
     this.chatSessions.set([]);
     this.selectedSessionId.set(null);
+    this.analysisState.clear();
+    this.analysisState.invalidateSavedResumes();
   }
 
   // ── Save analysis results to session ──────────────────────────────────────────
 
   saveAnalysisResults(sessionId: string, results: {
+    title?: string;
     resumeId?: string;
     matchScore?: number;
     matchLevel?: string;

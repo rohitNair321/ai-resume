@@ -75,22 +75,31 @@
           placeholder="Write a clear, structured production answer covering trade-offs and edge cases…"></textarea>
         <span class="am-text-hint">Graded by AI against your resume criteria when you submit the assessment.</span>
       </div>
+      } @else if (currentType() === 'single') {
+      <div class="am-mi-radio-wrap">
+        <mi-radio-group
+          variant="card"
+          orientation="vertical"
+          [options]="currentRadioOptions()"
+          [value]="currentRadioValue()"
+          [sound]="false"
+          (miChange)="onRadioSelect($event)">
+        </mi-radio-group>
+      </div>
       } @else {
-      <div class="am-options" [attr.role]="currentType() === 'multi' ? 'group' : 'radiogroup'">
+      <div class="am-options" role="group" aria-label="Select all matching answers">
         @for (opt of (q.options ?? []); track $index; let optIdx = $index) {
-        <button type="button" class="am-option"
+        <div class="am-option am-option--check-card"
           [class.am-option--selected]="isOptionSelected(optIdx)"
           (click)="toggleOption(optIdx)">
-          <span class="am-option__indicator" [class.am-option__indicator--check]="currentType() === 'multi'">
-            @if (isOptionSelected(optIdx)) {
-              <span class="material-icons" aria-hidden="true">{{ currentType() === 'multi' ? 'check_box' : 'radio_button_checked' }}</span>
-            } @else {
-              <span class="material-icons" aria-hidden="true">{{ currentType() === 'multi' ? 'check_box_outline_blank' : 'radio_button_unchecked' }}</span>
-            }
-          </span>
-          <span class="am-option__letter">{{ optionLetter(optIdx) }}</span>
-          <span class="am-option__text">{{ opt }}</span>
-        </button>
+          <mi-checkbox
+            [checked]="isOptionSelected(optIdx)"
+            [label]="optionLetter(optIdx) + '. ' + opt"
+            [sound]="false"
+            (click)="$event.stopPropagation()"
+            (miChange)="setCheckboxOption(optIdx, $event.detail.checked)">
+          </mi-checkbox>
+        </div>
         }
       </div>
       }
@@ -132,10 +141,32 @@
         </span>
         <span class="am-q-count">Detailed Attempt Breakdown</span>
       </div>
-      <button type="button" class="am-btn am-btn--ghost" (click)="closeModal()">
-        <span class="material-icons" aria-hidden="true">close</span> Close
-      </button>
+      <div class="am-header__right">
+        @if (questions.length > 0) {
+        <button type="button" class="am-btn am-btn--primary" (click)="retakeFromScorecard()">
+          <span class="material-icons" aria-hidden="true">replay</span> Retake
+        </button>
+        }
+        <button type="button" class="am-btn am-btn--ghost" (click)="closeModal()">
+          <span class="material-icons" aria-hidden="true">close</span> Close
+        </button>
+      </div>
     </header>
+
+    @if (attemptTabs().length > 1) {
+    <div class="am-attempts-bar">
+      <mi-tabs
+        variant="pill"
+        [tabs]="attemptTabs()"
+        [value]="activeAttemptId()"
+        [sound]="false"
+        (miChange)="onAttemptTabChange($event)">
+      </mi-tabs>
+      @if (totalRecordedAttempts() > 3) {
+      <span class="am-attempts-cap">Showing latest 3 of {{ totalRecordedAttempts() }} · Best {{ bestAttemptPercentage() }}%</span>
+      }
+    </div>
+    }
 
     @if (submitError()) {
     <div class="am-notice am-notice--warn">{{ submitError() }}</div>
@@ -155,7 +186,7 @@
             </svg>
             <div class="am-ring__center">
               <strong>{{ r.percentage }}%</strong>
-              <span>{{ r.avgScore }}/10</span>
+              <span>{{ r.correctCount }}/{{ r.totalQuestions }} right</span>
             </div>
           </div>
 
@@ -172,6 +203,33 @@
             <span class="am-stat-pill--warn"><span class="material-icons">visibility</span>{{ r.tabSwitches }} tab switch{{ r.tabSwitches === 1 ? '' : 'es' }}</span>
             }
           </div>
+
+          <!-- Closed-Loop Pillar Bridge: Assessment Score -> Targeted 4-Week Prep Plan or Strict Mock -->
+          @if (isAuthenticated && r.percentage < 80 && featureFlags.canAccess('prep-plan')) {
+          <div class="am-next-step">
+            <span class="am-next-step__eyebrow">Recommended Next Step</span>
+            @if (detectedWeakTopics().length > 0) {
+            <p class="am-next-step__copy">
+              Focus areas detected: <strong>{{ detectedWeakTopics().slice(0, 4).join(', ') }}</strong>
+            </p>
+            } @else {
+            <p class="am-next-step__copy">Turn your missed concepts into a focused daily study routine.</p>
+            }
+            <button type="button" class="am-btn am-btn--primary am-next-step__btn" (click)="launchTargetedPrepPlan()">
+              <span class="material-icons" aria-hidden="true">calendar_month</span>
+              Build 4-Week Prep Plan for Gaps
+            </button>
+          </div>
+          } @else if (isAuthenticated && r.percentage >= 80) {
+          <div class="am-next-step">
+            <span class="am-next-step__eyebrow">Ready for Live Pressure</span>
+            <p class="am-next-step__copy">You scored {{ r.percentage }}% — test your verbal depth in a Strict Mock Interview.</p>
+            <button type="button" class="am-btn am-btn--primary am-next-step__btn" (click)="launchStrictMock()">
+              <span class="material-icons" aria-hidden="true">psychology</span>
+              Try Strict Mock Interview
+            </button>
+          </div>
+          }
         </div>
 
         <div class="am-q-nav" role="tablist" aria-label="Questions in this attempt">
@@ -186,7 +244,9 @@
               <strong>Q{{ idx + 1 }}</strong>
               <small>{{ ans.targetSkill || ans.questionType }}</small>
             </span>
-            <span class="am-q-nav-score">{{ ans.score }}/10</span>
+            <span class="am-q-nav-score am-q-nav-status" [class]="'am-q-nav-score am-q-nav-status am-q-nav-status--' + answerStatusTone(ans)">
+              {{ answerStatusLabel(ans) }}
+            </span>
           </button>
           }
         </div>
@@ -200,8 +260,11 @@
             <span class="am-detail__num">Question {{ item.questionIndex + 1 }}</span>
             @if (item.targetSkill) { <span class="am-skill-chip">{{ item.targetSkill }}</span> }
             @if (item.difficulty) { <span class="am-diff" [class]="'am-diff--' + item.difficulty">{{ item.difficulty }}</span> }
-            <span class="am-detail__badge" [class.am-detail__badge--ok]="item.isCorrect">
-              {{ item.isCorrect ? 'Passed' : 'Needs Review' }} · {{ item.score }}/10
+            <span class="am-detail__badge"
+              [class.am-detail__badge--ok]="answerStatusTone(item) === 'ok'"
+              [class.am-detail__badge--mid]="answerStatusTone(item) === 'mid'"
+              [title]="item.questionType === 'text' ? 'Written rubric score (7+/10 passes)' : ''">
+              {{ answerStatusLabel(item) }}
             </span>
           </div>
 

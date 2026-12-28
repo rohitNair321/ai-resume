@@ -10,9 +10,11 @@ import {
   signal,
 } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { RouterModule } from '@angular/router';
+import { ActivatedRoute, RouterModule } from '@angular/router';
 import { trigger, transition, style, animate } from '@angular/animations';
+import { MiDialog, MiSelect, miAlert, type MiSelectOption } from '@mimas-ui/angular';
 import { CommonApp } from 'src/app/core/services/common';
+import { AnalysisStateService } from 'src/app/core/services/analysis-state.service';
 import { FeatureFlagsService } from 'src/app/core/services/feature-flags.service';
 import {
   PrepPlanConcept,
@@ -25,8 +27,6 @@ import {
   SavedResumeSummary,
 } from 'src/app/core/services/chat-api.service';
 import { AuthRequiredComponent } from 'src/app/shared/components/auth-required/auth-required.component';
-import { ConfirmModalComponent } from 'src/app/shared/components/confirm-modal/confirm-modal.component';
-import { CustomSelectComponent, SelectOption } from 'src/app/shared/components/ui/custom-select/custom-select.component';
 
 interface WeekMeta {
   num: 1 | 2 | 3 | 4;
@@ -40,18 +40,24 @@ type LessonPage =
   | { kind: 'code'; title: string; index: number; concept: PrepPlanConcept }
   | { kind: 'pitfalls'; title: string; pitfalls: string[]; practicePrompt: string };
 
-interface PersistedPrepSession {
+interface PersistedDayProgress {
   planId: string;
   week: 1 | 2 | 3 | 4;
   dayIndex: number;
-  sessionStarted: boolean;
-  reviewOnlyMode: boolean;
   currentPageIndex: number;
   visitedPages: number[];
   elapsedSeconds: number;
+  updatedAt: number;
 }
 
-const SESSION_STORAGE_KEY = 'prepai_active_prep_session_v1';
+interface PracticePromptSegment {
+  kind: 'text' | 'code';
+  content: string;
+}
+
+const DAY_PROGRESS_STORAGE_KEY = 'prepai_prep_day_progress_v2';
+const LAST_ACTIVE_DAY_STORAGE_KEY = 'prepai_prep_last_active_v2';
+const MAX_STORED_DAYS = 40;
 const TARGET_SESSION_SECONDS = 3600; // 60 minutes
 
 @Component({
@@ -62,8 +68,8 @@ const TARGET_SESSION_SECONDS = 3600; // 60 minutes
     FormsModule,
     RouterModule,
     AuthRequiredComponent,
-    ConfirmModalComponent,
-    CustomSelectComponent,
+    MiSelect,
+    MiDialog,
   ],
   templateUrl: './prep-plan.component.html',
   styleUrls: ['./prep-plan.component.scss'],
@@ -78,6 +84,8 @@ const TARGET_SESSION_SECONDS = 3600; // 60 minutes
   ],
 })
 export class PrepPlanComponent extends CommonApp implements OnInit, OnDestroy {
+  private readonly analysisState = inject(AnalysisStateService);
+  private readonly activatedRoute = inject(ActivatedRoute);
   readonly featureFlags = inject(FeatureFlagsService);
   readonly isAuthenticated = computed(() => this.authService.role() === 'USER');
   readonly isPremiumOrAdmin = computed(() => {
@@ -87,7 +95,13 @@ export class PrepPlanComponent extends CommonApp implements OnInit, OnDestroy {
   });
   readonly maxActivePlans = computed(() => (this.isPremiumOrAdmin() ? 5 : 1));
   readonly isPlanLimitReached = computed(() => this.savedPlans().length >= this.maxActivePlans());
-  readonly showPlanLimitModal = signal(false);
+
+  // Quota-capped "Ask a Doubt" mentor panel inside the Focus Study Drawer
+  readonly doubtOpen = signal(false);
+  readonly doubtDraft = signal('');
+  readonly isAskingDoubt = signal(false);
+  readonly doubtError = signal<string | null>(null);
+  readonly doubtReply = signal<{ answer: string; miniExample?: string; remainingToday: number; dailyLimit: number } | null>(null);
 
   readonly userFirstName = computed(() => {
     const u = this.authService.user();
@@ -124,6 +138,7 @@ export class PrepPlanComponent extends CommonApp implements OnInit, OnDestroy {
   readonly activeWeek = signal<1 | 2 | 3 | 4>(1);
   readonly selectedDayIndex = signal<number>(0);
   readonly isLoadingSheet = signal(false);
+  readonly isRegeneratingSheet = signal(false);
   readonly sheetError = signal<string | null>(null);
   readonly dismissedComeback = signal(false);
 
@@ -148,12 +163,44 @@ export class PrepPlanComponent extends CommonApp implements OnInit, OnDestroy {
   readonly quizTimedOut = signal(false);
   private _timerHandle: ReturnType<typeof setInterval> | null = null;
   private _quizTimerHandle: ReturnType<typeof setInterval> | null = null;
+  private readonly _savedProgressRevision = signal(0);
+  private readonly _onVisibilityChange = (): void => {
+    if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
+      if (this.sessionStarted() && !this.reviewOnlyMode()) {
+        this.timerPaused.set(true);
+        this._persistDayProgress(true);
+      }
+    }
+  };
 
-  // Delete confirmation modal
-  readonly confirmDeleteTarget = signal<PrepPlanSummary | null>(null);
-  readonly confirmDeleteMessage = computed(() => {
-    const t = this.confirmDeleteTarget();
-    return t ? `"${t.targetRole}" and all its saved daily progress will be permanently deleted.` : '';
+  /** Saved mid-session progress for the currently selected day (if unfinished). */
+  readonly selectedDaySavedProgress = computed<PersistedDayProgress | null>(() => {
+    this._savedProgressRevision(); // reactive dependency on localStorage writes
+    const plan = this.activePlan();
+    if (!plan) return null;
+    const week = this.activeWeek();
+    const dayIdx = this.selectedDayIndex();
+    if (this.isDayCompleted(week, dayIdx)) return null;
+    return this._readDayProgress(plan.id, week, dayIdx);
+  });
+
+  /** Memoized practice-prompt segments (text vs code blocks) so regex parsing never re-runs on 1s timer ticks. */
+  readonly practicePromptSegments = computed<PracticePromptSegment[]>(() => {
+    const page = this.currentPage();
+    if (!page || page.kind !== 'pitfalls') return [];
+    return this.parsePracticePrompt(page.practicePrompt);
+  });
+
+  /** Formatted remaining countdown label (MM:SS) for a paused day resume CTA. */
+  readonly savedDayRemainingLabel = computed(() => {
+    const saved = this.selectedDaySavedProgress();
+    if (!saved) return '60:00 left';
+    const remaining = Math.max(0, TARGET_SESSION_SECONDS - (saved.elapsedSeconds || 0));
+    const minutes = Math.floor(remaining / 60);
+    const seconds = remaining % 60;
+    return remaining > 0
+      ? `${minutes.toString().padStart(2, '0')}:${seconds.toString().padStart(2, '0')} left`
+      : '60m target reached';
   });
 
   readonly weeksMeta: WeekMeta[] = [
@@ -212,13 +259,12 @@ export class PrepPlanComponent extends CommonApp implements OnInit, OnDestroy {
     return merged.slice(0, 10);
   });
 
-  readonly resumeOptions = computed<SelectOption<string>[]>(() =>
-    this.savedResumes().map(r => ({
-      value: r.id,
-      label: r.fileName || r.name || 'Saved Resume',
-      sublabel: r.skills?.length ? r.skills.slice(0, 5).join(', ') : (r.seniorityLevel || 'Parsed resume'),
-      badge: r.skillCount ? `${r.skillCount} skills` : undefined,
-      icon: 'description',
+  readonly resumeOptions = computed<MiSelectOption[]>(() =>
+    this.savedResumes().map(resume => ({
+      value: resume.id,
+      label: resume.fileName || resume.name || 'Saved Resume',
+      description: resume.skills?.length ? resume.skills.slice(0, 5).join(', ') : (resume.seniorityLevel || 'Parsed resume'),
+      badge: resume.skillCount ? `${resume.skillCount} skills` : undefined,
     }))
   );
 
@@ -350,7 +396,69 @@ export class PrepPlanComponent extends CommonApp implements OnInit, OnDestroy {
     return total > 0 ? Math.round((correct / total) * 100) : 0;
   });
 
-  /** Warm, encouraging feedback even when a learner misses several questions */
+  /**
+   * Zero-token Strong vs. Brush-Up concept summary computed deterministically from each
+   * quiz question's `conceptTag` and the user's selections (with direct jump links to concept pages).
+   */
+  readonly quizConceptBreakdown = computed(() => {
+    const questions = this.dayQuizQuestions();
+    if (questions.length === 0) return { strong: [] as string[], brushUp: [] as Array<{ label: string; pageIndex: number | null }> };
+
+    const stats = new Map<string, { right: number; wrong: number }>();
+    questions.forEach((question, qIdx) => {
+      const tag = (question.conceptTag || '').trim();
+      if (!tag) return;
+      const picked = this.selectedOptionForReview(qIdx);
+      const entry = stats.get(tag) ?? { right: 0, wrong: 0 };
+      if (picked === question.correctIndex) entry.right++;
+      else entry.wrong++;
+      stats.set(tag, entry);
+    });
+
+    const pages = this.lessonPages();
+    const strong: string[] = [];
+    const brushUp: Array<{ label: string; pageIndex: number | null }> = [];
+
+    for (const [label, counts] of stats.entries()) {
+      if (counts.wrong === 0 && counts.right > 0) {
+        strong.push(label);
+      } else if (counts.wrong > 0) {
+        const lower = label.toLowerCase();
+        const matchIdx = pages.findIndex(page =>
+          page.kind === 'concept' &&
+          (page.concept.title.toLowerCase() === lower
+            || page.concept.title.toLowerCase().includes(lower)
+            || lower.includes(page.concept.title.toLowerCase()))
+        );
+        brushUp.push({ label, pageIndex: matchIdx >= 0 ? matchIdx : null });
+      }
+    }
+
+    return { strong, brushUp };
+  });
+
+  /** Next unfinished day in the active 4-week plan (powers "Continue to Day N+1 →"). */
+  readonly nextPendingDay = computed<{ week: 1 | 2 | 3 | 4; dayIndex: number; label: string } | null>(() => {
+    const plan = this.activePlan();
+    if (!plan) return null;
+    const done = this.completedSet();
+    const curWeek = this.activeWeek();
+    const curDay = this.selectedDayIndex();
+
+    for (const week of [1, 2, 3, 4] as const) {
+      for (let dayIdx = 0; dayIdx < 5; dayIdx++) {
+        if (week === curWeek && dayIdx === curDay) continue;
+        if (!done.has(`${week}-${dayIdx}`)) {
+          // Only advance into a week that is unlocked
+          if (week > 1 && this.weekCompletedCount((week - 1) as 1 | 2 | 3 | 4) < 5) return null;
+          return { week, dayIndex: dayIdx, label: `Week ${week}, Day ${dayIdx + 1}` };
+        }
+      }
+    }
+    return null;
+  });
+
+  /** Honest, encouraging 3-tier quiz feedback: Mastered (>=80%), Completed/Brush-Up (50-79%), Retry (<50%). */
   readonly quizFeedbackBanner = computed(() => {
     const { correct, total } = this.quizScore();
     const dayNum = this.selectedDay()?.day ?? 1;
@@ -359,7 +467,7 @@ export class PrepPlanComponent extends CommonApp implements OnInit, OnDestroy {
       return {
         tier: 'high' as const,
         icon: 'emoji_events',
-        headline: `Outstanding work! ${correct}/${total} (${pct}%) — Day ${dayNum} mastered!`,
+        headline: `Outstanding work! ${correct}/${total} (${pct}%) — Day ${dayNum} Mastered!`,
         sub: 'You have a sharp, interview-ready command of this topic. Carry this momentum straight into your next session.',
       };
     }
@@ -367,15 +475,15 @@ export class PrepPlanComponent extends CommonApp implements OnInit, OnDestroy {
       return {
         tier: 'mid' as const,
         icon: 'verified',
-        headline: `Great progress — Day ${dayNum} completed (${correct}/${total})!`,
-        sub: 'You nailed the core ideas today. Review the explanations below to lock down the remaining senior-level nuances.',
+        headline: `Day ${dayNum} Completed — Brush Up Suggested (${correct}/${total})`,
+        sub: 'You cleared the core ideas (50%+), so Day ' + dayNum + ' is marked complete. Review the highlighted brush-up topics below to lock in full mastery.',
       };
     }
     return {
       tier: 'warm' as const,
       icon: 'auto_awesome',
-      headline: `Congratulations on completing Day ${dayNum}! (${correct}/${total})`,
-      sub: 'Every missed question just uncovered a real interview blind spot early — read the explanations and retake anytime to boost your score!',
+      headline: `Good Practice Run (${correct}/${total}) — Score 50%+ to Complete Day ${dayNum}`,
+      sub: 'No pressure — every missed question just exposed an interview blind spot early. Brush up on the weak concepts below and retake anytime.',
     };
   });
 
@@ -491,12 +599,18 @@ export class PrepPlanComponent extends CommonApp implements OnInit, OnDestroy {
   }
 
   ngOnInit(): void {
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', this._onVisibilityChange);
+    }
     if (!this.isAuthenticated()) return;
     this._bootstrap();
   }
 
   ngOnDestroy(): void {
-    this._persistSessionState();
+    if (typeof document !== 'undefined') {
+      document.removeEventListener('visibilitychange', this._onVisibilityChange);
+    }
+    this._persistDayProgress(this.sessionStarted() && !this.reviewOnlyMode());
     this._stopTimer();
     this._stopQuizTimer();
   }
@@ -505,37 +619,115 @@ export class PrepPlanComponent extends CommonApp implements OnInit, OnDestroy {
     this.isBootstrapping.set(true);
     this.error.set(null);
 
-    this.aiChatService.listSavedResumes().subscribe({
-      next: (resumes) => {
-        this.savedResumes.set(resumes ?? []);
-        if (resumes?.length) {
-          this.selectedResumeId.set(resumes[0].id);
-          this.sourceMode.set('resume');
-        } else {
-          this.sourceMode.set('role');
-        }
-      },
-      error: () => {
+    const queryParams = this.activatedRoute.snapshot.queryParamMap;
+    const isFromAssessment = queryParams.get('fromAssessment') === '1';
+    const requestedResumeId = isFromAssessment ? queryParams.get('resumeId') : null;
+    const requestedRoleOnly = isFromAssessment && !requestedResumeId && !!queryParams.get('targetRole');
+
+    const applySavedResumes = (safeList: SavedResumeSummary[]) => {
+      this.savedResumes.set(safeList);
+      if (requestedRoleOnly) {
         this.sourceMode.set('role');
-      },
-    });
+        return;
+      }
+      if (requestedResumeId && safeList.some(item => item.id === requestedResumeId)) {
+        this.selectedResumeId.set(requestedResumeId);
+        this.sourceMode.set('resume');
+        return;
+      }
+      if (safeList.length) {
+        if (!this.selectedResumeId()) this.selectedResumeId.set(safeList[0].id);
+        if (!isFromAssessment) this.sourceMode.set('resume');
+      } else {
+        this.sourceMode.set('role');
+      }
+    };
+
+    const cachedResumes = this.analysisState.getCachedSavedResumes();
+    if (cachedResumes) {
+      applySavedResumes(cachedResumes);
+    } else {
+      this.aiChatService.listSavedResumes().subscribe({
+        next: (resumes) => {
+          const safeList = resumes ?? [];
+          this.analysisState.setCachedSavedResumes(safeList);
+          applySavedResumes(safeList);
+        },
+        error: () => {
+          if (!requestedResumeId) this.sourceMode.set('role');
+        },
+      });
+    }
 
     this.aiChatService.getUserPrepPlans().subscribe({
       next: ({ plans, activePlan }) => {
         this.savedPlans.set(plans ?? []);
         this.activePlan.set(activePlan ?? null);
 
-        // If user navigated away mid-session (e.g. checked another tab) and came back, restore seamlessly!
-        const restored = this._readPersistedSession();
-        if (restored && plans?.some(p => p.id === restored.planId)) {
-          if (activePlan && activePlan.id === restored.planId) {
-            this._restoreIntoPlan(activePlan, restored);
+        const queryParams = this.activatedRoute.snapshot.queryParamMap;
+
+        // Deep-link from Assessment Scorecard ("Build 4-Week Prep Plan for Gaps")
+        if (queryParams.get('fromAssessment') === '1') {
+          const qpResumeId = queryParams.get('resumeId');
+          const qpFocus = queryParams.get('focusSkills');
+          const qpRole = queryParams.get('targetRole');
+          if (qpFocus) this.focusSkills.set(qpFocus);
+          if (qpRole) this.targetRole.set(qpRole);
+          if (qpResumeId) {
+            this.selectedResumeId.set(qpResumeId);
+            this.sourceMode.set('resume');
+          } else if (qpRole) {
+            this.sourceMode.set('role');
+          }
+
+          this.isBootstrapping.set(false);
+          if ((plans?.length ?? 0) >= this.maxActivePlans()) {
+            this.viewMode.set('dashboard');
+            void this._showPlanLimitAlert(qpFocus || undefined);
+          } else {
+            this.viewMode.set('create');
+          }
+          return;
+        }
+
+        // Deep-link from /home "Continue Session" banner (?planId=...&week=...&day=...)
+        const qpPlanId = queryParams.get('planId');
+        const qpWeek = Number(queryParams.get('week') ?? 0);
+        const qpDay = Number(queryParams.get('day') ?? -1);
+        if (qpPlanId && plans?.some(plan => plan.id === qpPlanId)) {
+          const openTarget = (fullPlan: PrepPlanDetail) => {
+            this.activePlan.set(fullPlan);
+            if (qpWeek >= 1 && qpWeek <= 4) this.activeWeek.set(qpWeek as 1 | 2 | 3 | 4);
+            if (qpDay >= 0 && qpDay < 5) this.selectedDayIndex.set(qpDay);
+            this._resetLessonView();
+            this.viewMode.set('plan');
+            this.isBootstrapping.set(false);
+          };
+          if (activePlan && activePlan.id === qpPlanId) {
+            openTarget(activePlan);
+            return;
+          }
+          this.aiChatService.getPrepPlanById(qpPlanId).subscribe({
+            next: fullPlan => openTarget(fullPlan),
+            error: () => {
+              this.viewMode.set(plans.length > 0 ? 'dashboard' : 'create');
+              this.isBootstrapping.set(false);
+            },
+          });
+          return;
+        }
+
+        // If user navigated away mid-session (e.g. clicked Core Analysis or closed tab) and returned, restore cleanly
+        const lastActive = this._readLastActiveDayProgress();
+        if (lastActive && plans?.some(plan => plan.id === lastActive.planId)) {
+          if (activePlan && activePlan.id === lastActive.planId) {
+            this._restoreIntoPlan(activePlan, lastActive);
             this.isBootstrapping.set(false);
             return;
           }
-          this.aiChatService.getPrepPlanById(restored.planId).subscribe({
-            next: (full) => {
-              this._restoreIntoPlan(full, restored);
+          this.aiChatService.getPrepPlanById(lastActive.planId).subscribe({
+            next: (fullPlan) => {
+              this._restoreIntoPlan(fullPlan, lastActive);
               this.isBootstrapping.set(false);
             },
             error: () => {
@@ -558,7 +750,8 @@ export class PrepPlanComponent extends CommonApp implements OnInit, OnDestroy {
     });
   }
 
-  private _restoreIntoPlan(plan: PrepPlanDetail, saved: PersistedPrepSession): void {
+  /** Restores an unfinished mid-session day right to the saved page and remaining timer, resuming smoothly. */
+  private _restoreIntoPlan(plan: PrepPlanDetail, saved: PersistedDayProgress): void {
     this.activePlan.set(plan);
     this.activeWeek.set(saved.week);
     this.selectedDayIndex.set(saved.dayIndex);
@@ -566,32 +759,31 @@ export class PrepPlanComponent extends CommonApp implements OnInit, OnDestroy {
 
     const weekArr = saved.week === 1 ? plan.week1 : saved.week === 2 ? plan.week2 : saved.week === 3 ? plan.week3 : plan.week4;
     const day = weekArr?.[saved.dayIndex];
-    if (saved.sessionStarted && day?.studyGuide && !this.isWeekLocked(saved.week)) {
+    if (day?.studyGuide && !this.isWeekLocked(saved.week) && !this.isDayCompleted(saved.week, saved.dayIndex)) {
       this.sessionStarted.set(true);
-      this.reviewOnlyMode.set(saved.reviewOnlyMode);
+      this.reviewOnlyMode.set(false);
       const maxPage = Math.max(0, this.lessonPages().length - 1);
       this.currentPageIndex.set(Math.min(saved.currentPageIndex, maxPage));
       this.visitedPages.set(saved.visitedPages?.length ? saved.visitedPages : [0]);
       this.elapsedSeconds.set(saved.elapsedSeconds || 0);
-      if (!saved.reviewOnlyMode) {
-        this._resumeTimerFromElapsed();
-      }
+      this._resumeTimerFromElapsed();
     }
   }
 
   // ── Dashboard & Navigation ──────────────────────────────────────────────────
 
   openDashboard(): void {
+    this._persistDayProgress(false);
+    this._clearLastActivePointer();
     this._stopTimer();
     this._stopQuizTimer();
-    this._clearPersistedSession();
     this.draftPlan.set(null);
     this.viewMode.set('dashboard');
   }
 
   openNewPlanForm(): void {
     if (this.isPlanLimitReached()) {
-      this.showPlanLimitModal.set(true);
+      void this._showPlanLimitAlert();
       return;
     }
     this._stopTimer();
@@ -599,6 +791,23 @@ export class PrepPlanComponent extends CommonApp implements OnInit, OnDestroy {
     this.draftPlan.set(null);
     this.error.set(null);
     this.viewMode.set('create');
+  }
+
+  private async _showPlanLimitAlert(assessmentFocus?: string): Promise<void> {
+    const focusNote = assessmentFocus
+      ? ` Detected focus areas (${assessmentFocus}) are ready whenever you replace your active plan.`
+      : '';
+    await miAlert({
+      variant: 'warning',
+      confirmVariant: 'warning',
+      title: this.isPremiumOrAdmin() ? 'Maximum 5 active plans reached' : '1 active Prep Plan limit reached',
+      message: this.isPremiumOrAdmin()
+        ? `You can keep up to 5 active 4-week prep plans at once. Delete an older plan card on your dashboard to create a new one.${focusNote}`
+        : `Free accounts can keep 1 active 4-week prep plan at a time. Delete your current plan card first if you want to generate a fresh schedule.${focusNote}`,
+      confirmText: 'Got it',
+      showCancel: false,
+      sound: false,
+    });
   }
 
   openPlanCard(planId: string): void {
@@ -835,12 +1044,18 @@ export class PrepPlanComponent extends CommonApp implements OnInit, OnDestroy {
   // ── Active Study Workspace ──────────────────────────────────────────────────
 
   selectWeek(week: 1 | 2 | 3 | 4): void {
+    this._persistDayProgress(false);
+    this._clearLastActivePointer();
     this.activeWeek.set(week);
     this.selectedDayIndex.set(0);
     this._resetLessonView();
   }
 
   selectDay(index: number): void {
+    // Save & pause current day progress before switching so accidental clicks never wipe progress,
+    // and clear last-active hijack pointer since the user intentionally chose another day.
+    this._persistDayProgress(false);
+    this._clearLastActivePointer();
     this.selectedDayIndex.set(index);
     this._resetLessonView();
   }
@@ -854,7 +1069,12 @@ export class PrepPlanComponent extends CommonApp implements OnInit, OnDestroy {
     return Math.max(1, week - 1) as 1 | 2 | 3 | 4;
   }
 
-  startDaySession(reviewMode = false): void {
+  /**
+   * Starts or resumes a day's 60-minute study session.
+   * When `freshTimer` is false and saved per-day progress exists in localStorage, restores the exact
+   * page, green visited dots, and remaining countdown instead of resetting to Page 1.
+   */
+  startDaySession(reviewMode = false, freshTimer = false): void {
     const plan = this.activePlan();
     const week = this.activeWeek();
     const idx = this.selectedDayIndex();
@@ -863,7 +1083,7 @@ export class PrepPlanComponent extends CommonApp implements OnInit, OnDestroy {
     // Never re-call AI if this day's lesson is already cached!
     const existing = this.activeStudyGuide();
     if (existing && (existing.keyConcepts?.length || existing.overview)) {
-      this._enterLessonReader(reviewMode);
+      this._enterLessonReader(reviewMode, freshTimer);
       return;
     }
 
@@ -874,13 +1094,45 @@ export class PrepPlanComponent extends CommonApp implements OnInit, OnDestroy {
       next: ({ studyGuide }) => {
         this._attachStudyGuideLocally(week, idx, studyGuide);
         this.isLoadingSheet.set(false);
-        this._enterLessonReader(reviewMode);
+        this._enterLessonReader(reviewMode, freshTimer);
       },
       error: (err) => {
         this.isLoadingSheet.set(false);
         this.sheetError.set(err?.error?.message || 'Could not prepare this study session. Please try again.');
       },
     });
+  }
+
+  /**
+   * Safely splits a hands-on exercise prompt into plain-text and formatted code segments
+   * (zero `innerHTML`, XSS-safe) so inline or fenced code snippets render in styled code blocks.
+   */
+  parsePracticePrompt(prompt: string): PracticePromptSegment[] {
+    const text = (prompt || '').trim();
+    if (!text) return [];
+
+    const segments: PracticePromptSegment[] = [];
+    // Match fenced code blocks (```lang\n...\n```) OR longer inline backtick snippets (>= 18 chars)
+    const tokenPattern = /```(?:\w+)?\s*\n?([\s\S]*?)```|`([^`]{18,})`/g;
+    let cursor = 0;
+    let match: RegExpExecArray | null;
+
+    while ((match = tokenPattern.exec(text)) !== null) {
+      if (match.index > cursor) {
+        const prose = text.slice(cursor, match.index).trim();
+        if (prose) segments.push({ kind: 'text', content: prose });
+      }
+      const codeContent = (match[1] ?? match[2] ?? '').trim();
+      if (codeContent) segments.push({ kind: 'code', content: codeContent });
+      cursor = match.index + match[0].length;
+    }
+
+    if (cursor < text.length) {
+      const tail = text.slice(cursor).trim();
+      if (tail) segments.push({ kind: 'text', content: tail });
+    }
+
+    return segments.length > 0 ? segments : [{ kind: 'text', content: text }];
   }
 
   copySnippet(code: string, pageIdx: number): void {
@@ -898,7 +1150,117 @@ export class PrepPlanComponent extends CommonApp implements OnInit, OnDestroy {
     if (idx < 0 || idx >= total) return;
     this.currentPageIndex.set(idx);
     this.visitedPages.update(list => list.includes(idx) ? list : [...list, idx]);
-    this._persistSessionState();
+    this.doubtOpen.set(false);
+    this.doubtDraft.set('');
+    this.doubtError.set(null);
+    this.doubtReply.set(null);
+    this._persistDayProgress(true);
+  }
+
+  /** Regenerates the active day's study sheet with the strict topic-language prompt (quota-capped). */
+  regenerateCurrentLesson(): void {
+    const plan = this.activePlan();
+    const week = this.activeWeek();
+    const idx = this.selectedDayIndex();
+    if (!plan || this.isLoadingSheet() || this.isRegeneratingSheet() || this.isWeekLocked(week)) return;
+
+    this.isRegeneratingSheet.set(true);
+    this.sheetError.set(null);
+
+    this.aiChatService.getPrepPlanStudySheet(plan.id, week, idx, true).subscribe({
+      next: ({ studyGuide }) => {
+        this._attachStudyGuideLocally(week, idx, studyGuide);
+        this.isRegeneratingSheet.set(false);
+        // Guard against async day/plan switching while the regeneration request was in-flight
+        const stillViewingSameDay =
+          this.activePlan()?.id === plan.id &&
+          this.activeWeek() === week &&
+          this.selectedDayIndex() === idx;
+        if (stillViewingSameDay) {
+          this.currentPageIndex.set(0);
+          const totalPages = this.lessonPages().length;
+          const keepAllVisited = this.reviewOnlyMode() || this.isDayCompleted(week, idx);
+          this.visitedPages.set(
+            keepAllVisited ? Array.from({ length: totalPages }, (_, pageIdx) => pageIdx) : [0]
+          );
+          this.doubtOpen.set(false);
+          this.doubtReply.set(null);
+          if (!keepAllVisited) {
+            this._persistDayProgress(true);
+          }
+        }
+        this.alertService.showAlert('Lesson refreshed with updated stack-matched examples.', 'success');
+      },
+      error: (err) => {
+        this.isRegeneratingSheet.set(false);
+        const msg = err?.error?.message || 'Could not refresh this lesson right now. Please try again.';
+        this.sheetError.set(msg);
+        // Avoid duplicate toast when authInterceptor already surfaced an HTTP 4xx/5xx notification
+        if (!err?.status || err.status < 400) {
+          this.alertService.showAlert(msg, 'warning');
+        }
+      },
+    });
+  }
+
+  /** Closes the centered Mimas UI Focus Study Reader dialog while auto-pausing & saving exact page + remaining time. */
+  closeStudyReader(): void {
+    if (!this.sessionStarted()) return;
+    this._persistDayProgress(false);
+    this._stopTimer();
+    this.timerPaused.set(true);
+    this.sessionStarted.set(false);
+    this.reviewOnlyMode.set(false);
+    this.doubtOpen.set(false);
+  }
+
+  toggleDoubtBox(): void {
+    this.doubtOpen.update(open => !open);
+    this.doubtError.set(null);
+  }
+
+  /** Sends a focused plain-English doubt about the current concept to the quota-capped backend mentor. */
+  submitConceptDoubt(): void {
+    const plan = this.activePlan();
+    const page = this.currentPage();
+    const question = this.doubtDraft().trim();
+    if (!plan || !page || (page.kind !== 'concept' && page.kind !== 'code') || question.length < 4 || this.isAskingDoubt()) {
+      return;
+    }
+
+    this.isAskingDoubt.set(true);
+    this.doubtError.set(null);
+    this.aiChatService.askPrepPlanDoubt(
+      plan.id,
+      this.activeWeek(),
+      this.selectedDayIndex(),
+      page.concept.title,
+      question,
+    ).subscribe({
+      next: (reply) => {
+        this.doubtReply.set(reply);
+        this.doubtDraft.set('');
+        this.isAskingDoubt.set(false);
+      },
+      error: (err) => {
+        this.isAskingDoubt.set(false);
+        this.doubtError.set(err?.error?.message || 'Could not answer your doubt right now. Please try again.');
+      },
+    });
+  }
+
+  /** Closes the quiz modal and jumps straight to the matching concept page inside the Focus Study Drawer. */
+  jumpToConceptPage(pageIndex: number | null): void {
+    if (pageIndex === null) return;
+    this._stopQuizTimer();
+    this.showQuizModal.set(false);
+    if (!this.sessionStarted()) {
+      const completed = this.isDayCompleted(this.activeWeek(), this.selectedDayIndex());
+      this._enterLessonReader(completed, false);
+    } else if (!this.reviewOnlyMode() && !this.isDayCompleted(this.activeWeek(), this.selectedDayIndex())) {
+      this._resumeTimerFromElapsed();
+    }
+    this.goToPage(pageIndex);
   }
 
   prevPage(): void { this.goToPage(this.currentPageIndex() - 1); }
@@ -954,21 +1316,32 @@ export class PrepPlanComponent extends CommonApp implements OnInit, OnDestroy {
     this.openDayQuiz(false);
   }
 
-  closeQuizModal(): void {
+  closeQuizModal(advanceToNext = false): void {
     this._stopQuizTimer();
     this.showQuizModal.set(false);
     this.isLoadingQuiz.set(false);
     this.isSubmittingQuiz.set(false);
 
-    // If the user finished/completed this day's quiz, cleanly stop the 60-min timer & show Completed state!
-    if (this.quizSubmitted() || this.isDayCompleted(this.activeWeek(), this.selectedDayIndex())) {
+    const dayCompleted = this.isDayCompleted(this.activeWeek(), this.selectedDayIndex());
+
+    // If the user passed/completed this day's quiz, stop the 60-min timer cleanly and optionally advance to Day N+1
+    if (dayCompleted) {
       this._stopTimer();
-      this._clearPersistedSession();
+      this._clearCurrentDayProgress();
       this.sessionStarted.set(false);
       this.reviewOnlyMode.set(false);
       this.timerPaused.set(false);
+
+      if (advanceToNext) {
+        const next = this.nextPendingDay();
+        if (next) {
+          this.activeWeek.set(next.week);
+          this.selectedDayIndex.set(next.dayIndex);
+          this._resetLessonView();
+        }
+      }
     } else if (this.sessionStarted() && !this.reviewOnlyMode()) {
-      this.timerPaused.set(false);
+      this._resumeTimerFromElapsed();
     }
   }
 
@@ -1020,33 +1393,39 @@ export class PrepPlanComponent extends CommonApp implements OnInit, OnDestroy {
     const selectionsArr = Array.from({ length: total }, (_, i) => selMap[i] ?? -1);
 
     this._stopQuizTimer();
-    this._stopTimer();
-    this._clearPersistedSession();
+    this.timerPaused.set(true);
     this.isSubmittingQuiz.set(true);
     this.quizTimedOut.set(fromTimeout);
 
     const wasAlreadyCompleted = this.isDayCompleted(week, idx);
 
     this.aiChatService.recordPrepPlanQuizAttempt(plan.id, week, idx, selectionsArr, fromTimeout).subscribe({
-      next: ({ quizAttempts }) => {
+      next: ({ quizAttempts, completed }) => {
         this._patchStudyGuideAttemptsLocally(week, idx, quizAttempts);
         this.activeAttemptTab.set(0); // Point at the authoritative latest saved attempt
         this.quizSubmitted.set(true);
         this.isSubmittingQuiz.set(false);
         this.quizPhase.set('celebrating');
 
-        // Reflect server-persisted day completion locally (without making a second HTTP call)
-        if (!wasAlreadyCompleted) {
-          this._applyDayCompletedLocally(week, idx);
+        // Only stop timer & clear mid-session progress when the day is actually completed (>= 50%)
+        if (completed) {
+          this._stopTimer();
+          this._clearCurrentDayProgress();
+          if (!wasAlreadyCompleted) {
+            this._applyDayCompletedLocally(week, idx);
+          }
         }
       },
       error: () => {
-        // Fallback: still show local celebration & mark completion cleanly so learner never loses work
         this.quizSubmitted.set(true);
         this.isSubmittingQuiz.set(false);
         this.quizPhase.set('celebrating');
-        if (!wasAlreadyCompleted) {
-          this._markDayCompleted(week, idx, true);
+        if (this.quizScorePct() >= 50) {
+          this._stopTimer();
+          this._clearCurrentDayProgress();
+          if (!wasAlreadyCompleted) {
+            this._markDayCompleted(week, idx, true);
+          }
         }
       },
     });
@@ -1069,33 +1448,28 @@ export class PrepPlanComponent extends CommonApp implements OnInit, OnDestroy {
     return count;
   }
 
-  practiceTopicInMock(): void {
-    this._persistSessionState();
-    const plan = this.activePlan();
-    const day = this.selectedDay();
-    const queryParams: Record<string, string> = { mode: 'technical' };
-    if (plan?.resumeId) queryParams['resumeId'] = plan.resumeId;
-    if (day?.topic) queryParams['topic'] = day.topic;
-    this.router.navigate(['/interview'], { queryParams });
-  }
-
-  requestDeletePlan(plan: PrepPlanSummary, event: Event): void {
+  /** Prompts via Mimas UI `miAlert` and deletes a saved 4-week prep plan when confirmed. */
+  async requestDeletePlan(plan: PrepPlanSummary, event: Event): Promise<void> {
     event.stopPropagation();
-    this.confirmDeleteTarget.set(plan);
-  }
+    const confirmed = await miAlert({
+      variant: 'warning',
+      confirmVariant: 'danger',
+      title: 'Delete prep plan?',
+      message: `"${plan.targetRole}" and all its saved daily progress will be permanently deleted.`,
+      confirmText: 'Delete',
+      cancelText: 'Keep it',
+      showCancel: true,
+      sound: false,
+    });
+    if (!confirmed) return;
 
-  confirmDeletePlan(): void {
-    const target = this.confirmDeleteTarget();
-    if (!target) return;
-    this.confirmDeleteTarget.set(null);
-
-    this.aiChatService.deletePrepPlan(target.id).subscribe({
+    this.aiChatService.deletePrepPlan(plan.id).subscribe({
       next: () => {
-        const remaining = this.savedPlans().filter(p => p.id !== target.id);
+        const remaining = this.savedPlans().filter(item => item.id !== plan.id);
         this.savedPlans.set(remaining);
-        if (this.activePlan()?.id === target.id) {
+        if (this.activePlan()?.id === plan.id) {
           this._stopTimer();
-          this._clearPersistedSession();
+          this._clearPlanProgress(plan.id);
           this.activePlan.set(null);
           this.viewMode.set(remaining.length > 0 ? 'dashboard' : 'create');
         }
@@ -1107,28 +1481,39 @@ export class PrepPlanComponent extends CommonApp implements OnInit, OnDestroy {
     });
   }
 
-  cancelDeletePlan(): void {
-    this.confirmDeleteTarget.set(null);
-  }
-
   // ── Internal Session & Timer Helpers ────────────────────────────────────────
 
-  private _enterLessonReader(reviewMode = false): void {
+  private _enterLessonReader(reviewMode = false, freshTimer = false): void {
+    const plan = this.activePlan();
+    const week = this.activeWeek();
+    const dayIdx = this.selectedDayIndex();
+    const saved = !reviewMode && plan ? this._readDayProgress(plan.id, week, dayIdx) : null;
+
     this.sessionStarted.set(true);
     this.reviewOnlyMode.set(reviewMode);
-    this.currentPageIndex.set(0);
     const total = this.lessonPages().length;
-    this.visitedPages.set(reviewMode ? Array.from({ length: total }, (_, i) => i) : [0]);
+    const maxPage = Math.max(0, total - 1);
+
+    if (saved) {
+      this.currentPageIndex.set(Math.min(saved.currentPageIndex, maxPage));
+      const validVisited = (saved.visitedPages ?? []).filter(page => page >= 0 && page < total);
+      this.visitedPages.set(validVisited.length > 0 ? validVisited : [0]);
+      this.elapsedSeconds.set(freshTimer ? 0 : (saved.elapsedSeconds || 0));
+    } else {
+      this.currentPageIndex.set(0);
+      this.visitedPages.set(reviewMode ? Array.from({ length: total }, (_, i) => i) : [0]);
+      this.elapsedSeconds.set(0);
+    }
+
     this.showQuizModal.set(false);
     this.quizSubmitted.set(false);
     this.quizSelections.set({});
     if (reviewMode) {
       this._stopTimer();
     } else {
-      this.elapsedSeconds.set(0);
       this._resumeTimerFromElapsed();
+      this._persistDayProgress(true);
     }
-    this._persistSessionState();
   }
 
   private _launchFreshQuizAttempt(): void {
@@ -1151,6 +1536,7 @@ export class PrepPlanComponent extends CommonApp implements OnInit, OnDestroy {
     }, 1000);
   }
 
+  /** Resets the visible lesson reader state without erasing saved per-day localStorage progress. */
   private _resetLessonView(): void {
     this._stopTimer();
     this._stopQuizTimer();
@@ -1166,7 +1552,6 @@ export class PrepPlanComponent extends CommonApp implements OnInit, OnDestroy {
     this.quizTimedOut.set(false);
     this.quizSelections.set({});
     this.sheetError.set(null);
-    this._clearPersistedSession();
   }
 
   private _resumeTimerFromElapsed(): void {
@@ -1174,9 +1559,9 @@ export class PrepPlanComponent extends CommonApp implements OnInit, OnDestroy {
     this.timerPaused.set(false);
     this._timerHandle = setInterval(() => {
       if (!this.timerPaused()) {
-        this.elapsedSeconds.update(s => s + 1);
+        this.elapsedSeconds.update(seconds => seconds + 1);
         if (this.elapsedSeconds() % 5 === 0) {
-          this._persistSessionState();
+          this._persistDayProgress(true);
         }
       }
     }, 1000);
@@ -1196,36 +1581,103 @@ export class PrepPlanComponent extends CommonApp implements OnInit, OnDestroy {
     }
   }
 
-  private _persistSessionState(): void {
-    try {
-      const plan = this.activePlan();
-      if (!plan || !this.sessionStarted() || this.viewMode() !== 'plan') return;
-      const payload: PersistedPrepSession = {
-        planId: plan.id,
-        week: this.activeWeek(),
-        dayIndex: this.selectedDayIndex(),
-        sessionStarted: true,
-        reviewOnlyMode: this.reviewOnlyMode(),
-        currentPageIndex: this.currentPageIndex(),
-        visitedPages: this.visitedPages(),
-        elapsedSeconds: this.elapsedSeconds(),
-      };
-      sessionStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(payload));
-    } catch { /* storage unavailable */ }
+  private _dayProgressKey(planId: string, week: number, dayIndex: number): string {
+    return `${planId}:${week}:${dayIndex}`;
   }
 
-  private _readPersistedSession(): PersistedPrepSession | null {
+  private _readAllDayProgress(): Record<string, PersistedDayProgress> {
     try {
-      const raw = sessionStorage.getItem(SESSION_STORAGE_KEY);
-      if (!raw) return null;
-      return JSON.parse(raw) as PersistedPrepSession;
+      if (typeof localStorage === 'undefined') return {};
+      const raw = localStorage.getItem(DAY_PROGRESS_STORAGE_KEY);
+      if (!raw) return {};
+      const parsed = JSON.parse(raw);
+      return parsed && typeof parsed === 'object' ? (parsed as Record<string, PersistedDayProgress>) : {};
+    } catch {
+      return {};
+    }
+  }
+
+  private _writeAllDayProgress(map: Record<string, PersistedDayProgress>): void {
+    try {
+      if (typeof localStorage === 'undefined') return;
+      // Keep storage bounded to the most recent MAX_STORED_DAYS entries
+      const entries = Object.entries(map)
+        .sort(([, a], [, b]) => (b.updatedAt || 0) - (a.updatedAt || 0))
+        .slice(0, MAX_STORED_DAYS);
+      localStorage.setItem(DAY_PROGRESS_STORAGE_KEY, JSON.stringify(Object.fromEntries(entries)));
+      this._savedProgressRevision.update(rev => rev + 1);
+    } catch { /* storage unavailable or quota exceeded */ }
+  }
+
+  /** Saves the active day's page, visited dots, and elapsed timer into per-day localStorage. */
+  private _persistDayProgress(markAsLastActive: boolean): void {
+    const plan = this.activePlan();
+    if (!plan || !this.sessionStarted() || this.reviewOnlyMode() || this.viewMode() !== 'plan') return;
+    const week = this.activeWeek();
+    const dayIndex = this.selectedDayIndex();
+    if (this.isDayCompleted(week, dayIndex)) return;
+
+    const key = this._dayProgressKey(plan.id, week, dayIndex);
+    const map = this._readAllDayProgress();
+    map[key] = {
+      planId: plan.id,
+      week,
+      dayIndex,
+      currentPageIndex: this.currentPageIndex(),
+      visitedPages: this.visitedPages(),
+      elapsedSeconds: this.elapsedSeconds(),
+      updatedAt: Date.now(),
+    };
+    this._writeAllDayProgress(map);
+
+    if (markAsLastActive) {
+      try { localStorage.setItem(LAST_ACTIVE_DAY_STORAGE_KEY, key); } catch { /* ignore */ }
+    }
+  }
+
+  private _readDayProgress(planId: string, week: number, dayIndex: number): PersistedDayProgress | null {
+    const key = this._dayProgressKey(planId, week, dayIndex);
+    return this._readAllDayProgress()[key] ?? null;
+  }
+
+  private _readLastActiveDayProgress(): PersistedDayProgress | null {
+    try {
+      if (typeof localStorage === 'undefined') return null;
+      const key = localStorage.getItem(LAST_ACTIVE_DAY_STORAGE_KEY);
+      if (!key) return null;
+      return this._readAllDayProgress()[key] ?? null;
     } catch {
       return null;
     }
   }
 
-  private _clearPersistedSession(): void {
-    try { sessionStorage.removeItem(SESSION_STORAGE_KEY); } catch { /* ignore */ }
+  private _clearLastActivePointer(): void {
+    try { localStorage?.removeItem(LAST_ACTIVE_DAY_STORAGE_KEY); } catch { /* ignore */ }
+  }
+
+  private _clearCurrentDayProgress(): void {
+    const plan = this.activePlan();
+    if (!plan) return;
+    const key = this._dayProgressKey(plan.id, this.activeWeek(), this.selectedDayIndex());
+    const map = this._readAllDayProgress();
+    if (key in map) {
+      delete map[key];
+      this._writeAllDayProgress(map);
+    }
+    this._clearLastActivePointer();
+  }
+
+  private _clearPlanProgress(planId: string): void {
+    const map = this._readAllDayProgress();
+    let changed = false;
+    for (const key of Object.keys(map)) {
+      if (key.startsWith(`${planId}:`)) {
+        delete map[key];
+        changed = true;
+      }
+    }
+    if (changed) this._writeAllDayProgress(map);
+    this._clearLastActivePointer();
   }
 
   private _markDayCompleted(week: number, taskIndex: number, completed: boolean): void {

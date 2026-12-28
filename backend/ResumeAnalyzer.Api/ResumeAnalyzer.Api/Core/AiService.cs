@@ -2,6 +2,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
+using ResumeAnalyzer.Api.Common;
 
 namespace ResumeAnalyzer.Api.Core;
 
@@ -236,7 +237,11 @@ public class AiService
             }
         }
 
-        throw lastError ?? new Exception("All configured AI providers failed.");
+        _logger.LogError(lastError, "[AI] All configured AI providers failed or are rate-limited");
+        throw new ApiException(
+            503,
+            "PrepAI is experiencing high AI demand right now — please wait 1–2 minutes and try again.",
+            "Service Unavailable");
     }
 
     // ── Driver: native Ollama ──────────────────────────────────────────────────

@@ -16,8 +16,6 @@ import { NavigationComponent } from 'src/app/shared/components/navigation/naviga
 import { SidebarComponent } from 'src/app/shared/components/sidebar/sidebar.component';
 import { FooterComponent } from 'src/app/shared/components/footer/footer.component';
 import { UpgradeModalComponent } from 'src/app/shared/components/upgrade-modal/upgrade-modal.component';
-import { ConfirmationService } from 'primeng/api';
-import { ConfirmDialogModule } from 'primeng/confirmdialog';
 
 const MOBILE_BREAKPOINT = 900;
 
@@ -31,9 +29,7 @@ const MOBILE_BREAKPOINT = 900;
     SidebarComponent,
     // FooterComponent,
     UpgradeModalComponent,
-    ConfirmDialogModule,
   ],
-  providers: [ConfirmationService],
   templateUrl: './main-layout.component.html',
   styleUrls: ['./main-layout.component.scss'],
 })
@@ -45,8 +41,7 @@ export class MainLayoutComponent extends CommonApp implements OnInit, OnDestroy 
   readonly isFullPage = signal<boolean>(false);
 
   constructor(
-    public override injector: Injector,
-    private confirmationService: ConfirmationService
+    public override injector: Injector
   ) {
     super(injector);
     this._initializeAppConfig();
@@ -118,22 +113,5 @@ export class MainLayoutComponent extends CommonApp implements OnInit, OnDestroy 
 
   private _isMobile(): boolean {
     return typeof window !== 'undefined' && window.innerWidth <= MOBILE_BREAKPOINT;
-  }
-
-  private startSessionTimer(): void {
-    if (this.appService.role() !== 'USER') {
-      setTimeout(() => {
-        this.confirmationService.confirm({
-          header: 'Session Expiring',
-          message: 'Your session is about to expire. Refresh to continue?',
-          acceptLabel: 'Refresh',
-          acceptIcon: 'none',
-          rejectVisible: false,
-          closeOnEscape: false,
-          closable: false,
-          accept: () => window.location.reload(),
-        });
-      }, 10 * 60 * 1000);
-    }
   }
 }

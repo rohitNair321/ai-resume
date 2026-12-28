@@ -1,5 +1,6 @@
 using System.ComponentModel.DataAnnotations;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using ResumeAnalyzer.Api.Common;
 using ResumeAnalyzer.Api.Modules.Auth;
 
@@ -40,6 +41,7 @@ public class GapController : ControllerBase
 
     [HttpPost("practice/{id}/answer")]
     [AuthGuard]
+    [EnableRateLimiting("ai")]
     public async Task<IActionResult> SubmitAnswer(string id, [FromBody] SubmitGapAnswerDto dto)
     {
         if (string.IsNullOrWhiteSpace(dto.Answer)) throw new BadRequestException("Answer cannot be empty");
@@ -57,6 +59,7 @@ public class GapController : ControllerBase
 
     [HttpPost("{id}/practice")]
     [AuthGuard]
+    [EnableRateLimiting("ai")]
     public async Task<IActionResult> StartPractice(string id)
     {
         var data = await _gapService.StartGapPractice(id, HttpContext.RequiredUser().Id);

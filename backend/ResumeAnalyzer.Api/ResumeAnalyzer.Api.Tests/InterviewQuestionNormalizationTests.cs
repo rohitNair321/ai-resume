@@ -128,6 +128,48 @@ public class InterviewQuestionNormalizationTests
     }
 
     [Fact]
+    public void ShuffleQuestionOptions_DeduplicatesIdenticalOptionsAndPreservesCorrectFlag()
+    {
+        var q = new JsonObject
+        {
+            ["options"] = new JsonArray("ngOnInit -> ngDoCheck", "ngOnInit → ngDoCheck", "ngAfterViewInit", "ngOnDestroy"),
+            ["correctOptionIndex"] = 1,
+            ["correctOptionIndices"] = new JsonArray(1),
+        };
+
+        InterviewService.ShuffleQuestionOptions(q, _ => 0);
+
+        var shuffled = Assert.IsType<JsonArray>(q["options"]);
+        var correctIdx = q["correctOptionIndex"]!.GetValue<int>();
+
+        Assert.Equal(3, shuffled.Count);
+        Assert.Equal("ngOnInit -> ngDoCheck", shuffled[correctIdx]!.ToString());
+    }
+
+    [Fact]
+    public void ShuffleQuestionOptions_DowngradesMultiToSingle_WhenDuplicateCorrectOptionsCollapseToOne()
+    {
+        var q = new JsonObject
+        {
+            ["questionType"] = "multi",
+            ["options"] = new JsonArray("Use AsNoTracking()", "use asnotracking()", "Disable indexes", "Load entire table"),
+            ["correctOptionIndex"] = 0,
+            ["correctOptionIndices"] = new JsonArray(0, 1),
+        };
+
+        InterviewService.ShuffleQuestionOptions(q, _ => 0);
+
+        var shuffled = Assert.IsType<JsonArray>(q["options"]);
+        var correctIndices = Assert.IsType<JsonArray>(q["correctOptionIndices"]);
+
+        Assert.Equal(3, shuffled.Count);
+        Assert.Single(correctIndices);
+        Assert.Equal("single", q["questionType"]!.ToString());
+        Assert.True(InterviewService.IsValidOptionSelection(shuffled, 2));
+        Assert.False(InterviewService.IsValidOptionSelection(shuffled, 3));
+    }
+
+    [Fact]
     public void GradeObjectiveQuestion_ScoresSingleAndMultiAccurately()
     {
         var opts = new List<string> { "A", "B", "C", "D" };

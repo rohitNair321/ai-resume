@@ -268,9 +268,10 @@
           { value: 'dark', icon: 'dark_mode', label: 'Dark' }
         ]; track opt.value) {
           <button
+            type="button"
             class="theme-toggle__btn"
             [class.theme-toggle__btn--active]="theme() === opt.value"
-            (click)="theme.set(opt.value)">
+            (click)="selectThemeMode($any(opt.value))">
             <span class="material-icons">{{ opt.icon }}</span>
             {{ opt.label }}
           </button>
@@ -285,13 +286,13 @@
         <span class="settings-row__hint">Used for cover letters and AI output</span>
       </label>
       <div class="settings-row__select-group">
-        <app-select
+        <mi-select
           [options]="LANGUAGES"
           [value]="language()"
-          (valueChange)="language.set($event)"
-          leadingIcon="translate"
-          placeholder="Select language">
-        </app-select>
+          (miChange)="language.set($event.detail.value)"
+          placeholder="Select language"
+          [sound]="false">
+        </mi-select>
         <button class="btn-save" [disabled]="isSavingLang()" (click)="saveLanguage()">
           @if (isSavingLang()) { <span class="material-icons spinning">sync</span> }
           @else { Save }

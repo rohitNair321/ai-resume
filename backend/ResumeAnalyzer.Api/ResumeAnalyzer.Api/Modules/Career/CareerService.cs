@@ -1,5 +1,6 @@
 using System.Text.Json.Nodes;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Memory;
 using ResumeAnalyzer.Api.Common;
 using ResumeAnalyzer.Api.Config;
 using ResumeAnalyzer.Api.Core;
@@ -31,6 +32,10 @@ public class CareerService
         ["mobile"] = new[] { "react native", "flutter", "swift", "kotlin", "android", "ios", "expo" },
     };
 
+    private static readonly object DoubtQuotaLock = new();
+    public const int MaxFreeDailyDoubts = 5;
+    public const int MaxPremiumDailyDoubts = 25;
+
     private readonly ResumeService _resumeService;
     private readonly InterviewService _interviewService;
     private readonly JobService _jobService;
@@ -39,6 +44,7 @@ public class CareerService
     private readonly Core.Rag.RagService _rag;
     private readonly AppDbContext _db;
     private readonly IServiceScopeFactory _scopeFactory;
+    private readonly IMemoryCache _cache;
     private readonly ILogger<CareerService> _logger;
 
     public CareerService(
@@ -50,6 +56,7 @@ public class CareerService
         Core.Rag.RagService rag,
         AppDbContext db,
         IServiceScopeFactory scopeFactory,
+        IMemoryCache cache,
         ILogger<CareerService> logger)
     {
         _resumeService = resumeService;
@@ -60,6 +67,7 @@ public class CareerService
         _rag = rag;
         _db = db;
         _scopeFactory = scopeFactory;
+        _cache = cache;
         _logger = logger;
     }
 
@@ -222,6 +230,7 @@ public class CareerService
                         resume.Experience);
                 }
                 catch (OperationCanceledException) { throw; }
+                catch (ApiException ex) when (ex.StatusCode == 503) { throw; }
                 catch (Exception err)
                 {
                     _logger.LogError("[Pipeline] job match failed: {Msg}", err.Message);
@@ -266,7 +275,21 @@ public class CareerService
             ct.ThrowIfCancellationRequested();
             // NestJS sent the whole { statusCode, message, data } wrapper as the event payload
             var questionsResponse = questions.ToResponse();
-            await SendPipelineEvent(res, new { type = "questions", status = "completed", data = questionsResponse });
+            // Never report "completed" silently when AI question generation failed or returned empty;
+            // emit a clear non-fatal "failed" step so the report card offers an on-demand retry button.
+            if (questions.Questions.Count == 0)
+            {
+                await SendPipelineEvent(res, new
+                {
+                    type = "questions",
+                    status = "failed",
+                    message = "Assessment questions could not be generated during peak AI load — you can generate them directly from your report.",
+                });
+            }
+            else
+            {
+                await SendPipelineEvent(res, new { type = "questions", status = "completed", data = questionsResponse });
+            }
 
             // ── STEP 4: Gap analysis (non-fatal) ──────────────────────────────
             currentStep = "gap";
@@ -293,14 +316,18 @@ public class CareerService
                 await SendPipelineEvent(res, new { type = "gap", status = "failed", message = "Gap analysis skipped" });
             }
 
-            // Store SHA-256 replay snapshot so repeat uploads within 24h don't burn tokens again.
-            onCompleted?.Invoke(new CachedPipelineReplay
+            // Store SHA-256 replay snapshot ONLY when assessment questions succeeded so a transient
+            // AI blip never gets cached for 24h and replayed with 0 questions.
+            if (questions.Questions.Count > 0)
             {
-                ResumePayload = resumePayload,
-                JobMatchData = jobMatchData,
-                QuestionsResponse = questionsResponse,
-                GapData = gapResult,
-            });
+                onCompleted?.Invoke(new CachedPipelineReplay
+                {
+                    ResumePayload = resumePayload,
+                    JobMatchData = jobMatchData,
+                    QuestionsResponse = questionsResponse,
+                    GapData = gapResult,
+                });
+            }
 
             // ── STEP 5: Persist session (fire-and-forget) ─────────────────────
             var resumeId = resume.Id;
@@ -336,7 +363,9 @@ public class CareerService
             {
                 await _ai.SseEvent(res, "error", new
                 {
-                    message = err.Message ?? "Pipeline failed",
+                    message = err is ApiException
+                        ? err.Message
+                        : "Analysis could not be completed right now. Please try again in a moment.",
                     step = currentStep,
                 });
             }
@@ -346,6 +375,39 @@ public class CareerService
         {
             try { await res.CompleteAsync(); } catch { }
         }
+    }
+
+    public const int FreeDailyJdMatchLimit = 6;
+    public const int ProDailyJdMatchLimit = 25;
+    public const int FreeDailyPlanPreviewLimit = 4;
+    public const int ProDailyPlanPreviewLimit = 15;
+
+    /// <summary>Enforces per-user daily cap on on-demand JD matching (6/day Free, 25/day Pro/Admin) with HTTP 429.</summary>
+    public static int EnforceDailyJdMatchCap(int usedToday, bool isPremiumOrAdmin)
+    {
+        var dailyCap = isPremiumOrAdmin ? ProDailyJdMatchLimit : FreeDailyJdMatchLimit;
+        if (usedToday >= dailyCap)
+        {
+            throw new ApiException(
+                429,
+                $"Daily job-description scoring limit reached ({dailyCap}/day). Please try again tomorrow.",
+                "Too Many Requests");
+        }
+        return Math.Max(0, dailyCap - (usedToday + 1));
+    }
+
+    /// <summary>Enforces per-user daily cap on Prep Plan draft generations (4/day Free, 15/day Pro/Admin) with HTTP 429.</summary>
+    public static int EnforceDailyPlanPreviewCap(int usedToday, bool isPremiumOrAdmin)
+    {
+        var dailyCap = isPremiumOrAdmin ? ProDailyPlanPreviewLimit : FreeDailyPlanPreviewLimit;
+        if (usedToday >= dailyCap)
+        {
+            throw new ApiException(
+                429,
+                $"Daily prep plan generation limit reached ({dailyCap}/day). Please try again tomorrow.",
+                "Too Many Requests");
+        }
+        return Math.Max(0, dailyCap - (usedToday + 1));
     }
 
     /// <summary>
@@ -358,6 +420,7 @@ public class CareerService
         string? chatSessionId,
         string? userId,
         string? sessionToken,
+        bool isPremiumOrAdmin = false,
         CancellationToken ct = default)
     {
         var resume = await _db.Resumes.AsNoTracking().FirstOrDefaultAsync(r => r.Id == resumeId, ct)
@@ -368,10 +431,32 @@ public class CareerService
         if (!isOwner)
             throw new ForbiddenException("Access denied to this resume");
 
+        var quotaActor = userId ?? sessionToken ?? resume.Id;
+        var matchQuotaKey = $"prepai:jd-match:{quotaActor}:{DateTime.UtcNow:yyyy-MM-dd}";
+        lock (DoubtQuotaLock)
+        {
+            var used = _cache.TryGetValue<int>(matchQuotaKey, out var current) ? current : 0;
+            EnforceDailyJdMatchCap(used, isPremiumOrAdmin);
+            _cache.Set(matchQuotaKey, used + 1, TimeSpan.FromHours(26));
+        }
+
         var skills = CleanSkills(JsonUtil.StringList(resume.Skills));
         var jd = jobDescription.Trim();
 
-        var jobMatch = await _jobService.MatchJob(skills, jd, resume.Id, resume.Summary, resume.Experience);
+        JobMatchResult jobMatch;
+        try
+        {
+            jobMatch = await _jobService.MatchJob(skills, jd, resume.Id, resume.Summary, resume.Experience);
+        }
+        catch
+        {
+            lock (DoubtQuotaLock)
+            {
+                if (_cache.TryGetValue<int>(matchQuotaKey, out var current) && current > 0)
+                    _cache.Set(matchQuotaKey, current - 1, TimeSpan.FromHours(26));
+            }
+            throw;
+        }
         ct.ThrowIfCancellationRequested();
 
         GapAnalysisResult? gapResult = null;
@@ -396,11 +481,9 @@ public class CareerService
             var chat = await _db.ChatSessions.FirstOrDefaultAsync(c => c.Id == chatSessionId && c.UserId == userId, ct);
             if (chat != null)
             {
-                var firstLine = jd.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries)
-                    .Select(l => l.Trim())
-                    .FirstOrDefault();
-                if (!string.IsNullOrWhiteSpace(firstLine))
-                    chat.Title = firstLine.Length > 52 ? $"{firstLine[..49]}…" : firstLine;
+                var smartTitle = JobService.ExtractSmartJobTitle(jd, jobMatch.InferredRole);
+                if (!string.IsNullOrWhiteSpace(smartTitle))
+                    chat.Title = smartTitle;
                 chat.JobDescription = jd;
                 chat.MatchScore = jobMatch.MatchScore;
                 chat.MatchedSkills = jobMatch.MatchedSkills.DeepClone();
@@ -819,50 +902,127 @@ Week 4: mock interviews, system design practice, resume polish for {targetCompan
         };
     }
 
+    /// <summary>
+    /// Normalizes an MCQ option string for duplicate comparison (collapsing whitespace,
+    /// arrow styles, and letter casing) so visually identical LLM options are caught reliably.
+    /// </summary>
+    private static string NormalizeOptionSignature(string optionText)
+    {
+        var normalizedArrows = optionText
+            .Replace("->", "→", StringComparison.Ordinal)
+            .Replace("=>", "→", StringComparison.Ordinal);
+        return string.Join(' ', normalizedArrows.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))
+            .ToLowerInvariant();
+    }
+
+    /// <summary>
+    /// Deduplicates and cryptographically shuffles Prep Plan day-quiz MCQs using Fisher-Yates
+    /// (CSPRNG), remapping <c>correctIndex</c> accurately and dropping malformed questions with
+    /// fewer than 3 unique options.
+    /// </summary>
     public static JsonArray ShuffleQuizQuestions(JsonNode? rawQuiz, int maxQuestions = 10)
     {
-        var result = new JsonArray();
-        if (rawQuiz is not JsonArray arr) return result;
+        var shuffledQuiz = new JsonArray();
+        if (rawQuiz is not JsonArray rawQuestions) return shuffledQuiz;
 
-        foreach (var item in arr)
+        foreach (var questionNode in rawQuestions)
         {
-            if (item is not JsonObject obj) continue;
-            var question = obj["question"]?.ToString()?.Trim() ?? "";
-            if (question.Length == 0) continue;
+            if (questionNode is not JsonObject questionObj) continue;
+            var questionPrompt = questionObj["question"]?.ToString()?.Trim() ?? "";
+            if (questionPrompt.Length == 0) continue;
 
-            var options = JsonUtil.StringList(obj["options"]).Take(4).ToList();
-            if (options.Count < 2) continue;
+            var rawOptions = JsonUtil.StringList(questionObj["options"]).Take(6).ToList();
+            if (rawOptions.Count < 3) continue;
 
-            var correctIdx = (int)JsonUtil.Num(obj, "correctIndex", 0);
-            if (correctIdx < 0 || correctIdx >= options.Count) correctIdx = 0;
+            var originalCorrectIndex = (int)JsonUtil.Num(questionObj, "correctIndex", 0);
+            if (originalCorrectIndex < 0 || originalCorrectIndex >= rawOptions.Count)
+                originalCorrectIndex = 0;
+            var correctSignature = NormalizeOptionSignature(rawOptions[originalCorrectIndex]);
 
-            // Fisher-Yates shuffle using CSPRNG so the right answer isn't always option A
-            var indices = Enumerable.Range(0, options.Count).ToArray();
-            for (var i = indices.Length - 1; i > 0; i--)
+            // Preserve unique options only (prevents identical distractors such as duplicate B & C)
+            var uniqueOptions = new List<string>(4);
+            var seenSignatures = new HashSet<string>(StringComparer.Ordinal);
+            var remappedCorrectIndex = -1;
+
+            foreach (var rawOption in rawOptions)
             {
-                var j = System.Security.Cryptography.RandomNumberGenerator.GetInt32(i + 1);
-                (indices[i], indices[j]) = (indices[j], indices[i]);
+                var trimmedOption = rawOption.Trim();
+                if (trimmedOption.Length == 0) continue;
+                var signature = NormalizeOptionSignature(trimmedOption);
+                if (!seenSignatures.Add(signature)) continue;
+
+                if (signature == correctSignature && remappedCorrectIndex < 0)
+                    remappedCorrectIndex = uniqueOptions.Count;
+
+                uniqueOptions.Add(trimmedOption);
+                if (uniqueOptions.Count == 4) break;
             }
 
-            var shuffledOpts = new JsonArray();
-            var newCorrect = 0;
-            for (var i = 0; i < indices.Length; i++)
+            if (uniqueOptions.Count < 3) continue;
+            if (remappedCorrectIndex < 0) remappedCorrectIndex = 0;
+
+            // Fisher-Yates shuffle using CSPRNG so the right answer isn't biased toward option A
+            var shuffledIndices = Enumerable.Range(0, uniqueOptions.Count).ToArray();
+            for (var index = shuffledIndices.Length - 1; index > 0; index--)
             {
-                shuffledOpts.Add(JsonValue.Create(options[indices[i]]));
-                if (indices[i] == correctIdx) newCorrect = i;
+                var swapIndex = System.Security.Cryptography.RandomNumberGenerator.GetInt32(index + 1);
+                (shuffledIndices[index], shuffledIndices[swapIndex]) = (shuffledIndices[swapIndex], shuffledIndices[index]);
             }
 
-            result.Add(new JsonObject
+            var shuffledOptions = new JsonArray();
+            var finalCorrectIndex = 0;
+            for (var index = 0; index < shuffledIndices.Length; index++)
             {
-                ["question"] = question,
-                ["options"] = shuffledOpts,
-                ["correctIndex"] = newCorrect,
-                ["explanation"] = obj["explanation"]?.ToString()?.Trim() ?? "",
-            });
-            if (result.Count >= maxQuestions) break;
+                shuffledOptions.Add(JsonValue.Create(uniqueOptions[shuffledIndices[index]]));
+                if (shuffledIndices[index] == remappedCorrectIndex)
+                    finalCorrectIndex = index;
+            }
+
+            var conceptTag = questionObj["conceptTag"]?.ToString()?.Trim() ?? "";
+            var shuffledObj = new JsonObject
+            {
+                ["question"] = questionPrompt,
+                ["options"] = shuffledOptions,
+                ["correctIndex"] = finalCorrectIndex,
+                ["explanation"] = questionObj["explanation"]?.ToString()?.Trim() ?? "",
+            };
+            if (conceptTag.Length > 0)
+                shuffledObj["conceptTag"] = conceptTag;
+
+            shuffledQuiz.Add(shuffledObj);
+            if (shuffledQuiz.Count >= maxQuestions) break;
         }
 
-        return result;
+        return shuffledQuiz;
+    }
+
+    /// <summary>
+    /// Deterministically computes an ergonomic quiz timer from question &amp; option reading length
+    /// (base 75s/question + reading buffer for long code/scenario prompts → ~12–16 min for 10 tough MCQs).
+    /// </summary>
+    public static int CalculateQuizDurationSeconds(JsonArray? quiz)
+    {
+        if (quiz == null || quiz.Count == 0) return 720;
+        var totalSeconds = 0;
+        foreach (var node in quiz)
+        {
+            if (node is not JsonObject questionObj) continue;
+            var promptLen = questionObj["question"]?.ToString()?.Length ?? 0;
+            var optionsLen = 0;
+            if (questionObj["options"] is JsonArray opts)
+            {
+                foreach (var opt in opts)
+                    optionsLen += opt?.ToString()?.Length ?? 0;
+            }
+            var combinedChars = promptLen + optionsLen;
+            var secondsForQuestion = 75;
+            if (combinedChars > 260) secondsForQuestion += 15;
+            if (combinedChars > 460) secondsForQuestion += 20;
+            totalSeconds += secondsForQuestion;
+        }
+        // Round up to clean 60-second increments and clamp to a sensible 10–18 minute window
+        var roundedSeconds = (int)Math.Ceiling(totalSeconds / 60.0) * 60;
+        return Math.Clamp(roundedSeconds, 600, 1080);
     }
 
     /// <summary>
@@ -1035,7 +1195,28 @@ Return ONLY valid JSON (no markdown fences, no commentary):
   ""week4"": [ ... 5 items with difficulty ""interview-ready"" ... ]
 }}";
 
-        var raw = await _ai.Generate(AiModels.Reasoner, prompt, ct: ct);
+        var previewQuotaKey = $"prepai:plan-gen:{userId}:{DateTime.UtcNow:yyyy-MM-dd}";
+        lock (DoubtQuotaLock)
+        {
+            var used = _cache.TryGetValue<int>(previewQuotaKey, out var current) ? current : 0;
+            EnforceDailyPlanPreviewCap(used, isPremiumOrAdmin);
+            _cache.Set(previewQuotaKey, used + 1, TimeSpan.FromHours(26));
+        }
+
+        JsonNode? raw;
+        try
+        {
+            raw = await _ai.Generate(AiModels.Reasoner, prompt, ct: ct);
+        }
+        catch
+        {
+            lock (DoubtQuotaLock)
+            {
+                if (_cache.TryGetValue<int>(previewQuotaKey, out var current) && current > 0)
+                    _cache.Set(previewQuotaKey, current - 1, TimeSpan.FromHours(26));
+            }
+            throw;
+        }
 
         var resolvedRole = raw?["targetRole"]?.ToString()?.Trim();
         if (string.IsNullOrWhiteSpace(resolvedRole)) resolvedRole = cleanRole;
@@ -1172,11 +1353,30 @@ Return ONLY valid JSON (no markdown fences, no commentary):
         return FormatPrepPlan(record);
     }
 
+    public const int FreeDailyRegenerateLimit = 6;
+    public const int ProDailyRegenerateLimit = 20;
+
+    /// <summary>Enforces per-user daily lesson refresh cap (6/day Free, 20/day Pro/Admin) with HTTP 429.</summary>
+    public static int EnforceDailyRegenerateCap(int usedToday, bool isPremiumOrAdmin)
+    {
+        var dailyCap = isPremiumOrAdmin ? ProDailyRegenerateLimit : FreeDailyRegenerateLimit;
+        if (usedToday >= dailyCap)
+        {
+            throw new ApiException(
+                429,
+                $"Daily lesson refresh limit reached ({dailyCap}/day). Try again tomorrow.",
+                "Too Many Requests");
+        }
+        return Math.Max(0, dailyCap - (usedToday + 1));
+    }
+
     public async Task<object> GetOrGenerateStudySheet(
         string roadmapId,
         string userId,
         int week,
         int taskIndex,
+        bool forceRegenerate = false,
+        bool isPremiumOrAdmin = false,
         CancellationToken ct = default)
     {
         if (week is < 1 or > 4) throw new BadRequestException("week must be between 1 and 4");
@@ -1196,13 +1396,28 @@ Return ONLY valid JSON (no markdown fences, no commentary):
         if (weekNode is not JsonArray weekArr || taskIndex < 0 || taskIndex >= weekArr.Count || weekArr[taskIndex] is not JsonObject dayObj)
             throw new BadRequestException("Invalid day selection for this week.");
 
-        // Return cached study guide immediately (0 LLM tokens!) whenever a study sheet is already stored
-        if (dayObj["studyGuide"] is JsonObject cachedGuide
+        // Return cached study guide immediately (0 LLM tokens!) unless caller explicitly requests a refresh
+        if (!forceRegenerate
+            && dayObj["studyGuide"] is JsonObject cachedGuide
             && cachedGuide.Count > 0
             && cachedGuide["keyConcepts"] is JsonArray cachedConcepts && cachedConcepts.Count > 0)
         {
             _logger.LogInformation("[PrepPlan] studySheet cache hit id={Id} w={Week} d={Day}", roadmapId, week, taskIndex + 1);
             return new { cached = true, studyGuide = cachedGuide };
+        }
+
+        // Guard forced regenerations with a lightweight per-user daily cap (HTTP 429) to protect AI quotas
+        string? regenKey = null;
+        if (forceRegenerate)
+        {
+            var today = DateTime.UtcNow.ToString("yyyy-MM-dd");
+            regenKey = $"prepai:study-regen:{userId}:{today}";
+            lock (DoubtQuotaLock)
+            {
+                var used = _cache.TryGetValue<int>(regenKey, out var current) ? current : 0;
+                EnforceDailyRegenerateCap(used, isPremiumOrAdmin);
+                _cache.Set(regenKey, used + 1, TimeSpan.FromHours(26));
+            }
         }
 
         var topic = dayObj["topic"]?.ToString() ?? dayObj["task"]?.ToString() ?? "Core Topic";
@@ -1220,19 +1435,28 @@ Return ONLY valid JSON (no markdown fences, no commentary):
 - Subtopics to cover: {(subtopics.Count > 0 ? string.Join("; ", subtopics) : topic)}
 - Session Goal: {goal}
 
+## CRITICAL STACK & LANGUAGE LOCK
+- EVERY `fileName`, `codeSnippet`, `codeWalkthrough`, and `practicePrompt` MUST strictly match the programming language and framework named in **Week {week}, Day {taskIndex + 1} Topic (`{topic}`)** and its Subtopics!
+  - If the topic is about `.NET`, `C#`, `ASP.NET Core`, `EF Core`, or `LINQ` → write idiomatic **C# / .NET** code and C# file paths (e.g., `Program.cs`, `Services/OrderService.cs`, `Controllers/OrdersController.cs`). NEVER output Angular/TypeScript code!
+  - If the topic is about `Angular`, `TypeScript`, `RxJS`, or `React` → write idiomatic **TypeScript** code and frontend file paths (e.g., `src/app/...`). NEVER output C# code!
+  - If the topic is about `SQL`, `PostgreSQL`, or `Indexing` → write idiomatic **SQL** queries/DDL (`migrations/indexes.sql`)!
+  - If the topic is about `Docker`, `Kubernetes`, `CI/CD`, or `System Design` → write the matching config/pseudocode/architecture files (`Dockerfile`, `k8s/deployment.yaml`, etc.)!
+
 ## Task
-Produce deep, practical, production-grade teaching content designed to genuinely fill a focused 60-minute study session (each concept will be presented across crisp theory + code pages so the learner never scrolls endlessly):
-1. `overview`: 3–4 clear sentences explaining what this topic is, why senior interviewers probe it deeply, and how it shapes real architecture.
-2. `keyConcepts`: **6 deep, distinct concepts** progressing from fundamentals to advanced internals (e.g., for Dependency Injection: What & Why DI, Injector Hierarchy, providedIn vs Component Providers, InjectionTokens, Factory/Alias Providers, Testing & Tree-Shaking). For EACH concept provide:
+Produce deep, practical, production-grade teaching content in **strict, plain, everyday English only** (never output non-English words, and avoid dense academic jargon walls — explain each idea clearly as a helpful senior mentor speaking to a teammate) designed to fill a focused 60-minute study session:
+1. `overview`: 3–4 crisp, simple sentences explaining what this topic actually is in plain English, why interviewers ask it, and how it helps in real apps.
+2. `keyConcepts`: **6 deep, distinct concepts** progressing from fundamentals to advanced internals. For EACH concept provide:
    - `title`: crisp heading
-   - `explanation`: thorough 4–6 sentences explaining how it works under the hood
-   - `whyUseIt`: 2–3 sentences explaining WHY engineers use it (what problem it solves)
-   - `whereUsed`: 2 sentences explaining WHERE it is used in real production apps
-   - `benefitsAndImpact`: 2 sentences on concrete architectural benefits, maintainability, or performance impact
-   - `codeSnippet`: clean 6–14 line realistic code example the learner can copy and practice hands-on in their local IDE (plain text, NO markdown fences inside the JSON string)
-   - `keyTakeaway`: 1 punchy sentence to say verbatim in an interview
-3. `commonPitfalls`: 3–4 real production bugs or interview traps candidates fall into.
-4. `practicePrompt`: One concrete 10–15 minute hands-on coding exercise the candidate can try in their local IDE or sandbox editor.
+   - `explanation`: thorough 4–5 plain-English sentences starting with a simple everyday mental model/analogy, then explaining clearly how it works under the hood
+   - `whyUseIt`: 2 simple sentences explaining WHY engineers use it (what real headache it solves)
+   - `whereUsed`: 2 concrete sentences naming real app screens/features where you'll use it (e.g., login state, checkout wizard, API auth middleware)
+   - `benefitsAndImpact`: 2 plain sentences on what improves in production (speed, reliability, fewer bugs, easier maintenance)
+   - `fileName`: realistic project file path strictly matching THIS day's language/framework (if two files are shown, separate with ` · `)
+   - `codeSnippet`: clean 6–14 line realistic code example in THIS day's exact language/framework that the learner can copy and practice in their IDE (plain text, NO markdown fences inside JSON; include short `// File: ...` comments when showing two classes)
+   - `codeWalkthrough`: array of 3–4 concise plain-English bullet strings explaining what each key line, attribute, or method in `codeSnippet` actually does
+   - `keyTakeaway`: 1 memorable plain-English sentence to say verbatim in an interview
+3. `commonPitfalls`: 3–4 real production bugs or interview traps candidates fall into (written simply and directly).
+4. `practicePrompt`: One concrete 10–15 minute hands-on coding exercise in THIS day's exact language/framework (keep instructions plain English; wrap any multi-line starter snippet in triple backticks).
 
 ## Format
 Return ONLY valid JSON (no markdown fences, no commentary):
@@ -1245,7 +1469,9 @@ Return ONLY valid JSON (no markdown fences, no commentary):
       ""whyUseIt"": ""..."",
       ""whereUsed"": ""..."",
       ""benefitsAndImpact"": ""..."",
+      ""fileName"": ""<file path matching this day's language/framework>"",
       ""codeSnippet"": ""..."",
+      ""codeWalkthrough"": [""Line 1: ..."", ""Line 4: ...""],
       ""keyTakeaway"": ""...""
     }}
   ],
@@ -1253,19 +1479,55 @@ Return ONLY valid JSON (no markdown fences, no commentary):
   ""practicePrompt"": ""...""
 }}";
 
-        var raw = await _ai.Generate(AiModels.Reasoner, prompt, ct: ct);
+        void RefundRegenQuota()
+        {
+            if (regenKey == null) return;
+            lock (DoubtQuotaLock)
+            {
+                if (_cache.TryGetValue<int>(regenKey, out var current) && current > 0)
+                    _cache.Set(regenKey, current - 1, TimeSpan.FromHours(26));
+            }
+        }
+
+        JsonNode? raw;
+        try
+        {
+            raw = await _ai.Generate(AiModels.Reasoner, prompt, ct: ct);
+        }
+        catch
+        {
+            RefundRegenQuota();
+            throw;
+        }
+
+        // Never overwrite a valid cached lesson with an empty/malformed LLM response
+        if (raw?["keyConcepts"] is not JsonArray generatedConcepts || generatedConcepts.Count == 0)
+        {
+            RefundRegenQuota();
+            throw new BadRequestException(forceRegenerate
+                ? "Could not refresh this lesson right now. Your previous lesson was kept — please try again."
+                : "Could not generate study concepts right now. Please try again.");
+        }
 
         var existingGuide = dayObj["studyGuide"] as JsonObject;
+        var existingAttempts = existingGuide?["quizAttempts"] as JsonArray ?? new JsonArray();
+        // When regenerating a lesson that has no recorded quiz attempts yet, clear any stale cached quiz
+        // so the next quiz matches the refreshed lesson's language & conceptTags cleanly.
+        var preserveQuiz = !forceRegenerate || existingAttempts.Count > 0;
         var studyGuide = new JsonObject
         {
-            ["overview"] = raw?["overview"]?.ToString()?.Trim() ?? $"Deep-dive revision guide for {topic}.",
-            ["keyConcepts"] = raw?["keyConcepts"]?.DeepClone() as JsonArray ?? new JsonArray(),
-            ["commonPitfalls"] = raw?["commonPitfalls"]?.DeepClone() as JsonArray ?? new JsonArray(),
-            ["interviewQuestions"] = raw?["interviewQuestions"]?.DeepClone() as JsonArray ?? new JsonArray(),
-            ["quiz"] = existingGuide?["quiz"]?.DeepClone() as JsonArray ?? new JsonArray(),
-            ["quizDurationSeconds"] = existingGuide?["quizDurationSeconds"]?.DeepClone() ?? JsonValue.Create(480),
-            ["quizAttempts"] = existingGuide?["quizAttempts"]?.DeepClone() as JsonArray ?? new JsonArray(),
-            ["practicePrompt"] = raw?["practicePrompt"]?.ToString()?.Trim() ?? $"Explain {topic} aloud in 2 minutes as if answering a senior interviewer.",
+            ["overview"] = raw["overview"]?.ToString()?.Trim() ?? $"Deep-dive revision guide for {topic}.",
+            ["keyConcepts"] = generatedConcepts.DeepClone(),
+            ["commonPitfalls"] = raw["commonPitfalls"]?.DeepClone() as JsonArray ?? new JsonArray(),
+            ["interviewQuestions"] = raw["interviewQuestions"]?.DeepClone() as JsonArray ?? new JsonArray(),
+            ["quiz"] = preserveQuiz
+                ? (existingGuide?["quiz"]?.DeepClone() as JsonArray ?? new JsonArray())
+                : new JsonArray(),
+            ["quizDurationSeconds"] = preserveQuiz
+                ? (existingGuide?["quizDurationSeconds"]?.DeepClone() ?? JsonValue.Create(720))
+                : JsonValue.Create(720),
+            ["quizAttempts"] = existingAttempts.DeepClone(),
+            ["practicePrompt"] = raw["practicePrompt"]?.ToString()?.Trim() ?? $"Explain {topic} aloud in 2 minutes as if answering a senior interviewer.",
             ["generatedAt"] = DateTime.UtcNow.ToString("O"),
         };
 
@@ -1320,14 +1582,17 @@ Return ONLY valid JSON (no markdown fences, no commentary):
         // Return cached 10-question quiz immediately (0 LLM tokens!)
         if (existingGuide?["quiz"] is JsonArray cachedQuiz && cachedQuiz.Count >= 8)
         {
-            var cachedDuration = int.TryParse(existingGuide["quizDurationSeconds"]?.ToString(), out var parsedDur) ? parsedDur : 480;
+            var readingDuration = CalculateQuizDurationSeconds(cachedQuiz);
+            var storedDuration = int.TryParse(existingGuide["quizDurationSeconds"]?.ToString(), out var parsedDur) ? parsedDur : 0;
+            // Upgrade older short cached timers (e.g. 6–8 min) to the reading-length calibrated floor
+            var effectiveDuration = Math.Clamp(Math.Max(storedDuration, readingDuration), 600, 1080);
             _logger.LogInformation("[PrepPlan] dayQuiz cache hit id={Id} w={Week} d={Day} count={Count}",
                 roadmapId, week, taskIndex + 1, cachedQuiz.Count);
             return new
             {
                 cached = true,
                 quiz = cachedQuiz,
-                quizDurationSeconds = Math.Clamp(cachedDuration, 300, 900),
+                quizDurationSeconds = effectiveDuration,
                 quizAttempts = existingAttempts,
             };
         }
@@ -1360,18 +1625,18 @@ Return ONLY valid JSON (no markdown fences, no commentary):
 1. Generate **exactly 10 distinct, high-frequency technical interview multiple-choice questions** progressing from core internals (Q1–Q3) → real production debugging & behavior (Q4–Q7) → senior architecture & trade-off edge cases (Q8–Q10).
 2. Avoid trivial surface-level definitions; mirror the exact follow-up scenarios, bugs, and trade-offs real interviewers ask.
 3. Each question must have:
-   - `question`: clear, specific question (include brief code/behavior scenario where helpful)
-   - `options`: array of **4 plausible, distinct options** (avoid joke or obviously absurd distractors)
+   - `conceptTag`: exact title (or short 2–5 word topic name) matching one of the Covered Concepts above so PrepAI can summarize Strong vs. Brush-Up areas without extra AI calls
+   - `question`: clear, specific question in strict, plain English only (zero non-English words; include brief code/behavior scenario where helpful)
+   - `options`: array of **4 strictly unique, plausible, distinct options** (NEVER repeat or duplicate any option text; avoid joke or obviously absurd distractors)
    - `correctIndex`: integer `0` to `3`
-   - `explanation`: 2–3 crisp sentences explaining WHY the right option is correct and why the top distractor fails.
-4. `quizDurationMinutes`: integer `6`, `7`, `8`, `9`, or `10` calibrated to the reading & reasoning depth of these 10 questions.
+   - `explanation`: 2–3 crisp plain-English sentences explaining WHY the right option is correct and why the top distractor fails.
 
 ## Format
 Return ONLY valid JSON (no markdown fences, no commentary):
 {{
-  ""quizDurationMinutes"": 8,
   ""quiz"": [
     {{
+      ""conceptTag"": ""Exact concept title"",
       ""question"": ""..."",
       ""options"": [""Option A"", ""Option B"", ""Option C"", ""Option D""],
       ""correctIndex"": 2,
@@ -1386,9 +1651,7 @@ Return ONLY valid JSON (no markdown fences, no commentary):
         if (shuffledQuiz.Count == 0)
             throw new BadRequestException("Could not generate revision questions right now. Please try again.");
 
-        var rawMins = (int)Math.Round(JsonUtil.Num(raw, "quizDurationMinutes", 0));
-        if (rawMins <= 0) rawMins = Math.Clamp((int)Math.Ceiling(shuffledQuiz.Count * 0.8), 5, 10);
-        var quizDurationSeconds = Math.Clamp(rawMins, 5, 12) * 60;
+        var quizDurationSeconds = CalculateQuizDurationSeconds(shuffledQuiz);
 
         var updatedWeek = (JsonArray)weekArr.DeepClone();
         var updatedDay = (JsonObject)updatedWeek[taskIndex]!;
@@ -1491,38 +1754,209 @@ Return ONLY valid JSON (no markdown fences, no commentary):
             default: roadmap.Week4 = updatedWeek; break;
         }
 
-        // Automatically record day completion in prep_roadmap_progress
+        // Tiered completion: mark day complete when learner achieves >= 50% (preserving prior completion if already cleared).
+        // Scores below 50% still save into attempt history so the learner sees their weak concepts & can retry cleanly.
+        var passed = IsQuizAttemptPassing(score, total);
         var existingProgress = await _db.PrepRoadmapProgresses.FirstOrDefaultAsync(
             p => p.RoadmapId == roadmapId && p.UserId == userId && p.Week == dto.Week && p.TaskIndex == dto.TaskIndex, ct);
-        if (existingProgress == null)
+        var isNowCompleted = existingProgress?.Completed == true || passed;
+
+        if (passed)
         {
-            _db.PrepRoadmapProgresses.Add(new PrepRoadmapProgress
+            if (existingProgress == null)
             {
-                RoadmapId = roadmapId,
-                UserId = userId,
-                Week = dto.Week,
-                TaskIndex = dto.TaskIndex,
-                Completed = true,
-                CompletedAt = DateTime.UtcNow,
-            });
-        }
-        else if (!existingProgress.Completed)
-        {
-            existingProgress.Completed = true;
-            existingProgress.CompletedAt = DateTime.UtcNow;
+                _db.PrepRoadmapProgresses.Add(new PrepRoadmapProgress
+                {
+                    RoadmapId = roadmapId,
+                    UserId = userId,
+                    Week = dto.Week,
+                    TaskIndex = dto.TaskIndex,
+                    Completed = true,
+                    CompletedAt = DateTime.UtcNow,
+                });
+            }
+            else if (!existingProgress.Completed)
+            {
+                existingProgress.Completed = true;
+                existingProgress.CompletedAt = DateTime.UtcNow;
+            }
         }
 
         await _db.SaveChangesAsync(ct);
 
-        _logger.LogInformation("[PrepPlan] dayQuiz attempt recorded id={Id} w={Week} d={Day} score={Score}/{Total}",
-            roadmapId, dto.Week, dto.TaskIndex + 1, score, total);
+        _logger.LogInformation("[PrepPlan] dayQuiz attempt recorded id={Id} w={Week} d={Day} score={Score}/{Total} passed={Passed}",
+            roadmapId, dto.Week, dto.TaskIndex + 1, score, total, passed);
 
         return new
         {
             attempt = nextAttempts[0],
             quizAttempts = nextAttempts,
-            completed = true,
+            passed,
+            completed = isNowCompleted,
         };
+    }
+
+    /// <summary>
+    /// Answers a learner's focused doubt about a single Prep Plan concept in simple plain English.
+    /// Enforces strict IDOR ownership and a per-user daily cap (5/day Free, 25/day Pro/Admin)
+    /// while passing only that single concept as context to keep token usage minimal.
+    /// </summary>
+    public async Task<object> AskStudyConceptDoubt(
+        string roadmapId,
+        string userId,
+        AskConceptDoubtDto dto,
+        bool isPremiumOrAdmin = false,
+        CancellationToken ct = default)
+    {
+        if (dto.Week is < 1 or > 4) throw new BadRequestException("week must be between 1 and 4");
+
+        var roadmap = await _db.PrepRoadmaps.AsNoTracking()
+            .FirstOrDefaultAsync(r => r.Id == roadmapId, ct)
+            ?? throw new NotFoundException("Prep plan not found");
+        if (roadmap.UserId != userId) throw new ForbiddenException();
+
+        var cleanQuestion = ResumeService.Sanitize(dto.Question).Trim();
+        var cleanConceptTitle = ResumeService.Sanitize(dto.ConceptTitle).Trim();
+        if (cleanQuestion.Length < 4)
+            throw new BadRequestException("Please enter a specific question (at least 4 characters).");
+
+        var weekNode = dto.Week switch
+        {
+            1 => roadmap.Week1,
+            2 => roadmap.Week2,
+            3 => roadmap.Week3,
+            _ => roadmap.Week4,
+        };
+
+        if (weekNode is not JsonArray weekArr || dto.TaskIndex < 0 || dto.TaskIndex >= weekArr.Count || weekArr[dto.TaskIndex] is not JsonObject dayObj)
+            throw new BadRequestException("Invalid day selection for this week.");
+
+        var dailyCap = isPremiumOrAdmin ? MaxPremiumDailyDoubts : MaxFreeDailyDoubts;
+        var remainingToday = ConsumeDailyDoubtQuota(userId, dailyCap);
+
+        // Extract only the matching concept's text (~250 tokens) to keep mentor answers sharp & cheap
+        var conceptContext = dayObj["topic"]?.ToString() ?? cleanConceptTitle;
+        if (dayObj["studyGuide"] is JsonObject guide && guide["keyConcepts"] is JsonArray concepts)
+        {
+            foreach (var node in concepts)
+            {
+                if (node is not JsonObject conceptObj) continue;
+                var title = conceptObj["title"]?.ToString() ?? "";
+                if (title.Equals(cleanConceptTitle, StringComparison.OrdinalIgnoreCase)
+                    || title.Contains(cleanConceptTitle, StringComparison.OrdinalIgnoreCase))
+                {
+                    var explanation = conceptObj["explanation"]?.ToString() ?? "";
+                    var why = conceptObj["whyUseIt"]?.ToString() ?? "";
+                    conceptContext = $"{title}: {explanation} {why}";
+                    break;
+                }
+            }
+        }
+        if (conceptContext.Length > 1200) conceptContext = conceptContext[..1200];
+
+        var prompt = $@"You are a friendly senior engineering mentor helping a developer who got stuck while studying one specific concept.
+
+## Concept Context
+- Role: {roadmap.TargetRole ?? "Software Engineer"}
+- Concept: {cleanConceptTitle}
+- Lesson Excerpt: {conceptContext}
+
+## Learner's Doubt
+""{cleanQuestion}""
+
+## Instructions
+- Answer in **strict, simple, everyday English only** (zero jargon walls, zero non-English words).
+- Start with a 1–2 sentence plain-English answer + a tiny relatable real-world analogy if helpful.
+- Include at most 1 short 3–6 line code example if it clarifies the doubt.
+- Keep the entire answer concise (under 140 words) so the learner gets unstuck immediately.
+
+Return ONLY valid JSON:
+{{
+  ""answer"": ""Plain-English explanation..."",
+  ""miniExample"": ""Optional short code snippet or empty string""
+}}";
+
+        JsonNode? raw;
+        try
+        {
+            raw = await _ai.Generate(AiModels.Question, prompt, ct: ct);
+        }
+        catch
+        {
+            // Refund the consumed daily slot if the AI provider transiently fails or times out
+            RefundDailyDoubtQuota(userId);
+            throw;
+        }
+
+        var answer = raw?["answer"]?.ToString()?.Trim();
+        if (string.IsNullOrWhiteSpace(answer))
+        {
+            RefundDailyDoubtQuota(userId);
+            throw new BadRequestException("Could not answer your doubt right now. Please try again.");
+        }
+
+        var miniExample = raw?["miniExample"]?.ToString()?.Trim() ?? "";
+        _logger.LogInformation("[PrepPlan] doubt answered id={Id} userId={UserId} remaining={Remaining}",
+            roadmapId, userId, remainingToday);
+
+        return new
+        {
+            answer,
+            miniExample,
+            remainingToday,
+            dailyLimit = dailyCap,
+        };
+    }
+
+    /// <summary>Returns true when a day quiz attempt meets the 50% passing bar.</summary>
+    public static bool IsQuizAttemptPassing(int score, int total) => total > 0 && score * 2 >= total;
+
+    /// <summary>
+    /// Enforces per-user daily quick-doubt cap (5/day Free, 25/day Pro/Admin) using HTTP 429
+    /// (not 402) so the Focus Study Drawer displays a clean inline notice instead of triggering
+    /// the beta-gated Upgrade modal.
+    /// </summary>
+    public static int EnforceDailyDoubtCap(int usedToday, bool isPremiumOrAdmin)
+    {
+        var dailyCap = isPremiumOrAdmin ? MaxPremiumDailyDoubts : MaxFreeDailyDoubts;
+        if (usedToday >= dailyCap)
+        {
+            throw new ApiException(
+                429,
+                $"You've used all {dailyCap} quick doubts for today. Come back tomorrow (or review the lesson notes and quiz explanations).",
+                "Too Many Requests");
+        }
+        return Math.Max(0, dailyCap - (usedToday + 1));
+    }
+
+    private int ConsumeDailyDoubtQuota(string userId, int dailyCap)
+    {
+        var todayKey = $"prep_doubt_quota:{userId}:{DateTime.UtcNow:yyyy-MM-dd}";
+        var isPremiumOrAdmin = dailyCap > MaxFreeDailyDoubts;
+        lock (DoubtQuotaLock)
+        {
+            var used = _cache.GetOrCreate(todayKey, entry =>
+            {
+                entry.AbsoluteExpirationRelativeToNow = TimeSpan.FromHours(26);
+                return 0;
+            });
+
+            var remaining = EnforceDailyDoubtCap(used, isPremiumOrAdmin);
+            _cache.Set(todayKey, used + 1, TimeSpan.FromHours(26));
+            return remaining;
+        }
+    }
+
+    private void RefundDailyDoubtQuota(string userId)
+    {
+        var todayKey = $"prep_doubt_quota:{userId}:{DateTime.UtcNow:yyyy-MM-dd}";
+        lock (DoubtQuotaLock)
+        {
+            if (_cache.TryGetValue<int>(todayKey, out var used) && used > 0)
+            {
+                _cache.Set(todayKey, used - 1, TimeSpan.FromHours(26));
+            }
+        }
     }
 
     public async Task DeletePrepPlan(string roadmapId, string userId, CancellationToken ct = default)

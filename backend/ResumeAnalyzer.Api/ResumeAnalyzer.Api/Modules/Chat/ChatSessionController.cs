@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using ResumeAnalyzer.Api.Modules.Auth;
 using System.ComponentModel.DataAnnotations;
 
@@ -92,6 +93,7 @@ public class ChatSessionController : ControllerBase
 
     [HttpPost("message")]
     [AuthGuard]
+    [EnableRateLimiting("ai")]
     public async Task<IActionResult> ChatMessage([FromBody] ChatMessageDto body)
     {
         var userId = HttpContext.RequiredUser().Id;
@@ -104,6 +106,7 @@ public class ChatSessionController : ControllerBase
 
     [HttpPost("sessions/{id}/message")]
     [AuthGuard]
+    [EnableRateLimiting("ai")]
     public async Task<IActionResult> ChatSessionMessage(string id, [FromBody] ChatMessageDto body)
     {
         var userId = HttpContext.RequiredUser().Id;

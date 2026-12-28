@@ -11,9 +11,10 @@ import { CommonApp } from 'src/app/core/services/common';
 import { VoiceService } from 'src/app/core/services/voice.service';
 import { AuthRequiredComponent } from 'src/app/shared/components/auth-required/auth-required.component';
 import { CodeEditorComponent } from 'src/app/shared/components/code-editor/code-editor.component';
-import { CustomSelectComponent, SelectOption } from 'src/app/shared/components/ui/custom-select/custom-select.component';
+import { MiSelect, type MiSelectOption } from '@mimas-ui/angular';
 import { CodeReview, SavedResumeSummary } from 'src/app/core/services/chat-api.service';
 import { CodeRunResult, CodeRunnerService } from 'src/app/core/services/code-runner.service';
+import { AnalysisStateService } from 'src/app/core/services/analysis-state.service';
 import { trigger, transition, style, animate } from '@angular/animations';
 
 type Mode = 'technical' | 'behavioral' | 'system-design' | 'coding';
@@ -99,7 +100,7 @@ const MODES: { id: Mode; label: string; icon: string; desc: string }[] = [
 @Component({
   selector: 'app-mock-interview',
   standalone: true,
-  imports: [CommonModule, FormsModule, AuthRequiredComponent, CodeEditorComponent, CustomSelectComponent],
+  imports: [CommonModule, FormsModule, AuthRequiredComponent, CodeEditorComponent, MiSelect],
   templateUrl: './mock-interview.component.html',
   styleUrls: ['./mock-interview.component.scss'],
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -121,6 +122,7 @@ const MODES: { id: Mode; label: string; icon: string; desc: string }[] = [
 export class MockInterviewComponent extends CommonApp implements OnInit, OnDestroy {
   private readonly http   = inject(HttpClient);
   private readonly codeRunner = inject(CodeRunnerService);
+  private readonly analysisState = inject(AnalysisStateService);
   readonly voice          = inject(VoiceService);
   // private readonly route  = inject(ActivatedRoute);
 
@@ -142,13 +144,12 @@ export class MockInterviewComponent extends CommonApp implements OnInit, OnDestr
     this.savedResumes().find(r => r.id === this.selectedResumeId()) ?? null
   );
 
-  readonly resumeSelectOptions = computed<SelectOption<string>[]>(() =>
-    this.savedResumes().map(r => ({
-      value: r.id,
-      label: this.resumeLabel(r),
-      subtitle: new Date(r.createdAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }),
-      badge: r.skills?.length ? `${r.skills.length} skills` : undefined,
-      icon: 'description',
+  readonly resumeSelectOptions = computed<MiSelectOption[]>(() =>
+    this.savedResumes().map(resume => ({
+      value: resume.id,
+      label: this.resumeLabel(resume),
+      description: new Date(resume.createdAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }),
+      badge: resume.skills?.length ? `${resume.skills.length} skills` : undefined,
     }))
   );
 
@@ -309,6 +310,9 @@ export class MockInterviewComponent extends CommonApp implements OnInit, OnDestr
     if (requestedMode && this.modes.some(m => m.id === requestedMode)) {
       this.selectMode(requestedMode);
     }
+    if (params['strict'] === '1' || params['strict'] === 'true') {
+      this.strictMode.set(true);
+    }
     if (this.isAuthenticated()) {
       this._loadSavedResumes();
       this._loadRecentAttempts();
@@ -394,15 +398,30 @@ export class MockInterviewComponent extends CommonApp implements OnInit, OnDestr
     }));
   }
 
+  /** Loads saved resumes from the shared Signal cache first to avoid duplicate GET /resume/mine calls. */
   private _loadSavedResumes() {
+    const cached = this.analysisState.getCachedSavedResumes();
+    if (cached) {
+      this.savedResumes.set(cached);
+      this.loadingResumes.set(false);
+      if (cached.length > 0) {
+        if (!this.selectedResumeId()) this.selectedResumeId.set(cached[0].id);
+      } else if (!this._resumeId) {
+        this.practiceSource.set('role');
+      }
+      return;
+    }
+
     this.loadingResumes.set(true);
     this.aiChatService.listSavedResumes().subscribe({
       next: (list) => {
-        this.savedResumes.set(list ?? []);
+        const resumes = list ?? [];
+        this.analysisState.setCachedSavedResumes(resumes);
+        this.savedResumes.set(resumes);
         this.loadingResumes.set(false);
-        if (list.length > 0) {
+        if (resumes.length > 0) {
           if (!this.selectedResumeId()) {
-            this.selectedResumeId.set(list[0].id);
+            this.selectedResumeId.set(resumes[0].id);
           }
         } else if (!this._resumeId) {
           // No saved resumes yet → default smoothly to Role / Topic mode so user isn't blocked
@@ -469,20 +488,31 @@ export class MockInterviewComponent extends CommonApp implements OnInit, OnDestr
     });
   }
 
-  /** Manual mic toggle (works in and out of voice mode). */
+  /** Manual mic toggle (works in and out of voice mode; preserves existing answer in append mode). */
   toggleVoice() {
-    if (this.voice.listening()) this.voice.stopListening();
-    else this.voice.startListening(text => this.answerText.set(text));
+    if (this.voice.listening()) {
+      this.voice.stopListening();
+    } else {
+      this.voice.startListening(
+        spokenText => this.answerText.set(spokenText),
+        undefined,
+        this.answerText(),
+      );
+    }
   }
 
   /** In voice mode: speak the current question, then auto-open the mic to capture the answer. */
   private _askCurrentQuestion() {
     if (!this.voiceMode()) return;
-    const text = this.currentQuestionText();
-    if (!text) return;
-    this.voice.speak(text, () => {
+    const questionText = this.currentQuestionText();
+    if (!questionText) return;
+    this.voice.speak(questionText, () => {
       if (this.voiceMode() && this.voice.asrSupported && this.phase() === 'question' && !this.isCodingQuestion()) {
-        this.voice.startListening(spoken => this.answerText.set(spoken));
+        this.voice.startListening(
+          spokenText => this.answerText.set(spokenText),
+          undefined,
+          this.answerText(),
+        );
       }
     });
   }

@@ -7,6 +7,7 @@ import {
   PLATFORM_ID,
 } from '@angular/core';
 import { isPlatformBrowser } from '@angular/common';
+import { getMimasTheme } from '@mimas-ui/angular';
 import { LocalStorageService } from 'src/app/shared/services/local-storage.service';
 
 export interface ThemeDefinition {
@@ -26,54 +27,57 @@ export interface ApiThemePayload {
 
 const BUILT_IN_THEMES: ThemeDefinition[] = [
   {
-    id: 'minimax',
-    name: 'MiniMax',
+    id: 'prepai-emerald',
+    name: 'PrepAI Obsidian Emerald',
     tokens: {
-      background: '#FFFFFF',
+      background: '#F8FAF9',
       surface: '#FFFFFF',
-      'surface-alt': '#F7F6FF',
-      'text-primary': '#1A1523',
-      'text-secondary': '#4A4558',
-      'text-muted': '#9B97A8',
-      primary: '#6C52E3',
-      accent: '#6C52E3',
-      'primary-glow': 'rgba(108, 82, 227, 0.16)',
-      border: '#E8E5F0',
-      'border-light': '#F0EEF8',
+      'surface-alt': '#EFF7F3',
+      'text-primary': '#111D18',
+      'text-secondary': '#374B43',
+      'text-muted': '#5F756C',
+      primary: '#16A34A',
+      accent: '#059669',
+      'brand-6': '#16A34A',
+      'primary-glow': 'rgba(22, 163, 74, 0.16)',
+      border: '#D5E8DE',
+      'border-light': '#E8F4EE',
       success: '#16A34A',
       warning: '#D97706',
       error: '#DC2626',
-      'logo-primary': '#6C52E3',
-      'logo-secondary': '#F97066',
-      'logo-border': '#D4CCFF',
-      'logo-border-hover': '#A89AF7',
-      'logo-shadow': 'rgba(108, 82, 227, 0.16)',
+      'logo-primary': '#16A34A',
+      'logo-secondary': '#059669',
+      'logo-border': '#A7F3D0',
+      'logo-border-hover': '#6EE7B7',
+      'logo-shadow': 'rgba(22, 163, 74, 0.18)',
     },
     dark_tokens: {
-      background: '#0D0B14',
-      surface: '#16121F',
-      'surface-alt': '#201A2E',
-      'text-primary': '#EBE8F5',
-      'text-secondary': '#B8B0D0',
-      'text-muted': '#8E87A6',
-      primary: '#9D89F5',
-      accent: '#9D89F5',
-      'primary-glow': 'rgba(157, 137, 245, 0.20)',
-      border: '#2E2840',
-      'border-light': '#241E35',
-      success: '#22C55E',
-      warning: '#F59E0B',
-      error: '#EF4444',
-      'logo-primary': '#9D89F5',
-      'logo-secondary': '#FF8A7A',
-      'logo-border': 'rgba(157, 137, 245, 0.30)',
-      'logo-border-hover': 'rgba(157, 137, 245, 0.50)',
-      'logo-shadow': 'rgba(0, 0, 0, 0.50)',
+      // Deep pine-charcoal surfaces with soft anti-glare off-white text (WCAG AAA without harsh #FFF glare)
+      background: '#0B1210',
+      surface: '#121C19',
+      'surface-alt': '#182622',
+      'text-primary': '#E2EBE8',
+      'text-secondary': '#9EB3AC',
+      'text-muted': '#70877F',
+      primary: '#10B981',
+      accent: '#34D399',
+      'brand-6': '#10B981',
+      'primary-glow': 'rgba(16, 185, 129, 0.22)',
+      border: '#22352F',
+      'border-light': '#1A2B26',
+      success: '#34D399',
+      warning: '#FBBF24',
+      error: '#F87171',
+      'logo-primary': '#10B981',
+      'logo-secondary': '#34D399',
+      'logo-border': 'rgba(52, 211, 153, 0.28)',
+      'logo-border-hover': 'rgba(52, 211, 153, 0.52)',
+      'logo-shadow': 'rgba(0, 0, 0, 0.55)',
     },
   },
 ];
 
-const DEFAULT_THEME_ID = 'minimax';
+const DEFAULT_THEME_ID = 'prepai-emerald';
 
 @Injectable({ providedIn: 'root' })
 export class ThemeService {
@@ -137,9 +141,13 @@ export class ThemeService {
   }
 
   toggleDarkMode(): void {
-    const next = !this.isDark();
-    this.localStorageService.setItem(this.DARK_KEY, String(next));
-    this.isDark.set(next);
+    this.setDarkMode(!this.isDark());
+  }
+
+  /** Sets explicit Light/Dark mode and persists to localStorage as the single source of truth. */
+  setDarkMode(dark: boolean): void {
+    this.localStorageService.setItem(this.DARK_KEY, String(dark));
+    this.isDark.set(dark);
   }
 
   private _applyTheme(id: string, dark: boolean): void {
@@ -154,18 +162,25 @@ export class ThemeService {
     const root = document.documentElement;
     const body = document.body;
 
-    // ✅ Apply attribute
+    // Apply PrepAI + Mimas UI theme attributes and classes in lockstep
     root.setAttribute('data-theme', resolvedId);
     root.setAttribute('data-mode', dark ? 'dark' : 'light');
+    root.setAttribute('data-mi-mode', dark ? 'dark' : 'light');
+    root.classList.toggle('dark', dark);
+    root.classList.toggle('light', !dark);
 
-    // ✅ ALSO apply class (important for Angular repaint)
     body.classList.remove('light', 'dark');
     body.classList.add(dark ? 'dark' : 'light');
 
-    // ✅ Apply variables
+    // Apply PrepAI CSS variables
     Object.entries(tokens).forEach(([key, value]) => {
       root.style.setProperty(`--${key}`, value);
     });
+
+    // Keep Mimas UI's global theme controller synchronized
+    try {
+      getMimasTheme().setMode(dark ? 'dark' : 'light');
+    } catch { /* SSR / test fallback */ }
   }
 
   private _resolveThemeId(id?: string | null): string {

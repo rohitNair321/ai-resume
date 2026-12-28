@@ -128,13 +128,14 @@
       @if (sourceMode() === 'resume' && savedResumes().length > 0) {
       <div class="pp-field">
         <label class="pp-label">Select your parsed resume</label>
-        <app-select
+        <mi-select
           [options]="resumeOptions()"
           [value]="selectedResumeId()"
-          (valueChange)="selectedResumeId.set($event)"
-          leadingIcon="description"
-          placeholder="Choose a saved resume">
-        </app-select>
+          (miChange)="selectedResumeId.set($event.detail.value)"
+          placeholder="Choose a saved resume"
+          [searchable]="savedResumes().length > 4"
+          [sound]="false">
+        </mi-select>
         <span class="pp-hint">We'll analyze your skills &amp; experience to sequence Week 1 → Week 4 automatically.</span>
       </div>
       } @else {
@@ -446,8 +447,8 @@
         </div>
         }
 
-        <!-- Pre-Start Launcher -->
-        @if (!isActiveWeekLocked() && !sessionStarted() && !isLoadingSheet()) {
+        <!-- Pre-Start Launcher (opens spacious Mimas UI <mi-drawer> Focus Study Reader on Start/Resume) -->
+        @if (!isActiveWeekLocked() && !isLoadingSheet()) {
         @if (day.subtopics.length) {
         <div class="pp-sheet-agenda">
           <strong>What you'll master in this 60-minute session</strong>
@@ -464,7 +465,7 @@
           <span class="material-icons pp-icon-done" aria-hidden="true">verified</span>
           <h3>Day {{ day.day }} completed!</h3>
           <p>
-            You've already finished this module and its revision test. Review your saved lesson notes anytime without a timer, or retake the timed quiz to keep it sharp.
+            You've already finished this module and its revision test. Open the wide Focus Study Reader to review saved notes anytime without a timer, or retake the timed quiz to keep it sharp.
           </p>
           <div class="pp-done-actions">
             <button type="button" class="pp-btn pp-btn--primary" (click)="startDaySession(true)">
@@ -482,19 +483,39 @@
         </div>
         } @else {
         <div class="pp-sheet-empty">
-          <span class="material-icons" aria-hidden="true">menu_book</span>
-          <h3>Ready to start Day {{ day.day }}?</h3>
+          <span class="material-icons" aria-hidden="true">{{ selectedDaySavedProgress() ? 'play_circle' : 'menu_book' }}</span>
+          @if (selectedDaySavedProgress(); as savedProgress) {
+          <h3>Resume Day {{ day.day }} where you left off</h3>
           <p>
-            Work through deep, bite-sized pages covering <strong>Why, Where, Impact &amp; Practical Code</strong> (saved automatically so you never re-generate),
-            track pace with the 60-min countdown ring, and finish the timed Day-{{ day.day }} quiz to mark this module complete.
+            Your timer paused automatically at <strong>Page {{ savedProgress.currentPageIndex + 1 }}</strong>
+            ({{ savedProgress.visitedPages.length }} visited · <strong>{{ savedDayRemainingLabel() }}</strong>).
           </p>
           @if (sheetError()) {
           <p class="pp-error-inline">{{ sheetError() }}</p>
           }
-          <button type="button" class="pp-btn pp-btn--primary" (click)="startDaySession(false)">
+          <div class="pp-done-actions">
+            <button type="button" class="pp-btn pp-btn--primary" (click)="startDaySession(false, false)">
+              <span class="material-icons" aria-hidden="true">play_arrow</span>
+              Resume Page {{ savedProgress.currentPageIndex + 1 }} ({{ savedDayRemainingLabel() }})
+            </button>
+            <button type="button" class="pp-btn pp-btn--ghost" (click)="startDaySession(false, true)">
+              <span class="material-icons" aria-hidden="true">restart_alt</span>
+              Restart 60m Timer
+            </button>
+          </div>
+          } @else {
+          <h3>Ready to start Day {{ day.day }}?</h3>
+          <p>
+            Opens in a <strong>wide, distraction-free Focus Study Reader</strong> covering Plain-English Theory, IDE File Paths, Annotated Code, and a Quick Doubt Mentor — followed by a timed 10-question revision quiz.
+          </p>
+          @if (sheetError()) {
+          <p class="pp-error-inline">{{ sheetError() }}</p>
+          }
+          <button type="button" class="pp-btn pp-btn--primary" (click)="startDaySession(false, false)">
             <span class="material-icons" aria-hidden="true">play_arrow</span>
-            {{ day.studyGuide ? 'Start 60-Min Session' : 'Generate & Start 60-Min Session' }}
+            {{ day.studyGuide ? 'Open Focus Study Reader' : 'Generate & Open 60-Min Session' }}
           </button>
+          }
         </div>
         }
         }
@@ -502,156 +523,8 @@
         @if (isLoadingSheet()) {
         <div class="pp-sheet-loading">
           <span class="pp-spinner"></span>
-          <p>Building your deep paginated 60-min lesson &amp; timed quiz for <strong>{{ day.topic }}</strong>…</p>
+          <p>Building your plain-English 60-min lesson &amp; annotated code for <strong>{{ day.topic }}</strong>…</p>
         </div>
-        }
-
-        <!-- Active Paginated Lesson Reader -->
-        @if (!isActiveWeekLocked() && sessionStarted() && currentPage(); as page) {
-        <div class="pp-pager-bar">
-          <div class="pp-pager-dots" role="tablist" aria-label="Lesson pages">
-            @for (p of lessonPages(); track $index; let pIdx = $index) {
-            <button type="button" class="pp-page-dot"
-              [class.active]="currentPageIndex() === pIdx"
-              [class.visited]="visitedPages().includes(pIdx)"
-              (click)="goToPage(pIdx)"
-              [title]="p.title">
-              {{ pIdx + 1 }}
-            </button>
-            }
-          </div>
-          <span class="pp-pager-count">Page {{ currentPageIndex() + 1 }} of {{ lessonPages().length }}</span>
-        </div>
-
-        <div class="pp-page-stage" @fadeUp>
-          @if (page.kind === 'overview') {
-          <div class="pp-guide-block">
-            <span class="pp-page-tag">Introduction</span>
-            <h3>{{ page.title }}</h3>
-            <p class="pp-prose">{{ page.overview }}</p>
-            @if (page.agenda.length) {
-            <div class="pp-sheet-agenda">
-              <strong>Today's deep-dive roadmap</strong>
-              <ul>
-                @for (item of page.agenda; track item) {
-                <li>{{ item }}</li>
-                }
-              </ul>
-            </div>
-            }
-          </div>
-          }
-
-          @if (page.kind === 'concept') {
-          <div class="pp-guide-block">
-            <span class="pp-page-tag">Concept {{ page.index }} · Deep Theory</span>
-            <h3>{{ page.concept.title }}</h3>
-            <p class="pp-prose">{{ page.concept.explanation }}</p>
-
-            @if (page.concept.whyUseIt || page.concept.whereUsed || page.concept.benefitsAndImpact) {
-            <div class="pp-context-grid">
-              @if (page.concept.whyUseIt) {
-              <div class="pp-context-box">
-                <strong><span class="material-icons" aria-hidden="true">help_outline</span> Why use it</strong>
-                <p>{{ page.concept.whyUseIt }}</p>
-              </div>
-              }
-              @if (page.concept.whereUsed) {
-              <div class="pp-context-box">
-                <strong><span class="material-icons" aria-hidden="true">layers</span> Where used in real apps</strong>
-                <p>{{ page.concept.whereUsed }}</p>
-              </div>
-              }
-              @if (page.concept.benefitsAndImpact) {
-              <div class="pp-context-box pp-context-box--wide">
-                <strong><span class="material-icons" aria-hidden="true">trending_up</span> Benefits &amp; production impact</strong>
-                <p>{{ page.concept.benefitsAndImpact }}</p>
-              </div>
-              }
-            </div>
-            }
-
-            @if (page.concept.keyTakeaway) {
-            <div class="pp-takeaway">
-              <span class="material-icons" aria-hidden="true">lightbulb</span>
-              <div>
-                <strong>Interview Takeaway</strong>
-                <p>{{ page.concept.keyTakeaway }}</p>
-              </div>
-            </div>
-            }
-          </div>
-          }
-
-          @if (page.kind === 'code') {
-          <div class="pp-guide-block">
-            <span class="pp-page-tag">Concept {{ page.index }} · Practical Code</span>
-            <div class="pp-code-head">
-              <h3>{{ page.concept.title }} in Practice</h3>
-              <button type="button" class="pp-btn pp-btn--ghost pp-btn--sm" (click)="copySnippet(page.concept.codeSnippet!, currentPageIndex())">
-                <span class="material-icons" aria-hidden="true">{{ copiedPageIndex() === currentPageIndex() ? 'check' : 'content_copy' }}</span>
-                {{ copiedPageIndex() === currentPageIndex() ? 'Copied!' : 'Copy Code' }}
-              </button>
-            </div>
-            <pre class="pp-code"><code>{{ page.concept.codeSnippet }}</code></pre>
-            <div class="pp-practice-tip">
-              <span class="material-icons" aria-hidden="true">terminal</span>
-              <div>
-                <strong>Optional Hands-On Practice</strong>
-                <p>Copy this code snippet and paste it into your local IDE or sandbox app to test the behavior practically and build muscle memory.</p>
-              </div>
-            </div>
-          </div>
-          }
-
-          @if (page.kind === 'pitfalls') {
-          <div class="pp-guide-block">
-            <span class="pp-page-tag">Pitfalls &amp; Practical Exercise</span>
-            <h3>Common Interview Pitfalls</h3>
-            <ul class="pp-pitfalls">
-              @for (pit of page.pitfalls; track pit) {
-              <li><span class="material-icons" aria-hidden="true">warning_amber</span> {{ pit }}</li>
-              }
-            </ul>
-
-            @if (page.practicePrompt) {
-            <div class="pp-drill">
-              <div>
-                <strong>10-Minute Hands-On Exercise</strong>
-                <p>{{ page.practicePrompt }}</p>
-              </div>
-              <button type="button" class="pp-btn pp-btn--ghost" (click)="practiceTopicInMock()">
-                <span class="material-icons" aria-hidden="true">psychology</span> Try in Mock Interview
-              </button>
-            </div>
-            }
-          </div>
-          }
-        </div>
-
-        <!-- Bottom Page Navigation & Progressive Unlock CTA -->
-        <div class="pp-pager-footer">
-          <button type="button" class="pp-btn pp-btn--ghost" [disabled]="currentPageIndex() === 0" (click)="prevPage()">
-            <span class="material-icons" aria-hidden="true">arrow_back</span> Previous
-          </button>
-
-          @if (currentPageIndex() < lessonPages().length - 1) {
-          <button type="button" class="pp-btn pp-btn--primary" (click)="nextPage()">
-            Next Page <span class="material-icons" aria-hidden="true">arrow_forward</span>
-          </button>
-          } @else {
-          <button type="button" class="pp-btn pp-btn--success-solid" [disabled]="!allPagesVisited()" (click)="openDayQuiz(false)">
-            <span class="material-icons" aria-hidden="true">quiz</span>
-            {{ isDayCompleted(activeWeek(), selectedDayIndex())
-              ? 'Retake 10-Q Day Quiz'
-              : 'Complete Module & Start 10-Q Quiz' }}
-          </button>
-          }
-        </div>
-
-        @if (!allPagesVisited() && currentPageIndex() === lessonPages().length - 1) {
-        <p class="pp-unlock-hint">Read through all pages ({{ visitedPages().length }}/{{ lessonPages().length }} visited) to unlock the Day Revision Quiz.</p>
-        }
         }
 
         }
@@ -662,6 +535,285 @@
 
   }
 </main>
+
+<!-- ══════════════════ CENTERED FOCUS STUDY READER (Mimas UI <mi-dialog>) ════ -->
+@if (selectedDay(); as readerDay) {
+<mi-dialog
+  [open]="sessionStarted() && !isActiveWeekLocked() && !showQuizModal()"
+  placement="center"
+  size="xl"
+  [title]="'Week ' + activeWeek() + ' · Day ' + readerDay.day + ': ' + readerDay.topic"
+  [description]="readerDay.goal || 'Focused 60-minute study session'"
+  [closable]="true"
+  [closeOnBackdrop]="false"
+  [closeOnEscape]="true"
+  (miClose)="closeStudyReader()">
+
+  @if (sessionStarted() && currentPage(); as page) {
+  <div class="pp-drawer-body">
+    @if (sheetError()) {
+    <p class="pp-error-inline" role="alert">{{ sheetError() }}</p>
+    }
+    <!-- Top Progress Dots + 60-Min Countdown Ring -->
+    <div class="pp-drawer-toolbar">
+      <div class="pp-pager-bar">
+        <div class="pp-pager-dots" role="tablist" aria-label="Lesson pages">
+          @for (p of lessonPages(); track $index; let pIdx = $index) {
+          <button type="button" class="pp-page-dot"
+            [class.active]="currentPageIndex() === pIdx"
+            [class.visited]="visitedPages().includes(pIdx)"
+            (click)="goToPage(pIdx)"
+            [title]="p.title">
+            {{ pIdx + 1 }}
+          </button>
+          }
+        </div>
+        <span class="pp-pager-count">Page {{ currentPageIndex() + 1 }} of {{ lessonPages().length }}</span>
+      </div>
+
+      @if (!reviewOnlyMode() && !isDayCompleted(activeWeek(), selectedDayIndex())) {
+      <div class="pp-ring-timer" [class.pp-ring-timer--over]="overTargetMinutes()" [title]="overTargetMinutes() ? '60m target reached — keep studying as long as you need' : '60-minute focus countdown'">
+        <svg class="pp-ring-timer__svg" viewBox="0 0 52 52" aria-hidden="true">
+          <circle class="pp-ring-timer__track" cx="26" cy="26" r="22"></circle>
+          <circle class="pp-ring-timer__fill" cx="26" cy="26" r="22"
+            [style.stroke-dasharray]="timerRingCircumference"
+            [style.stroke-dashoffset]="timerRingDashOffset()"></circle>
+        </svg>
+        <div class="pp-ring-timer__text">
+          <strong>{{ formattedCircularTimer() }}</strong>
+          <small>{{ overTargetMinutes() ? 'extra' : 'left' }}</small>
+        </div>
+        <button type="button" class="pp-timer-toggle" (click)="toggleTimerPause()" [title]="timerPaused() ? 'Resume timer' : 'Pause timer'" aria-label="Toggle study timer">
+          <span class="material-icons" aria-hidden="true">{{ timerPaused() ? 'play_arrow' : 'pause' }}</span>
+        </button>
+      </div>
+      } @else if (isDayCompleted(activeWeek(), selectedDayIndex())) {
+      <span class="pp-done-pill">
+        <span class="material-icons" aria-hidden="true">verified</span> Module Completed
+      </span>
+      }
+    </div>
+
+    <!-- Active Lesson Page Content -->
+    <div class="pp-page-stage pp-page-stage--reader" @fadeUp>
+      @if (page.kind === 'overview') {
+      <div class="pp-guide-block">
+        <span class="pp-page-tag">Introduction</span>
+        <h3>{{ page.title }}</h3>
+        <p class="pp-prose">{{ page.overview }}</p>
+        @if (page.agenda.length) {
+        <div class="pp-sheet-agenda">
+          <strong>Today's deep-dive roadmap</strong>
+          <ul>
+            @for (item of page.agenda; track item) {
+            <li>{{ item }}</li>
+            }
+          </ul>
+        </div>
+        }
+      </div>
+      }
+
+      @if (page.kind === 'concept') {
+      <div class="pp-guide-block">
+        <span class="pp-page-tag">Concept {{ page.index }} · Plain-English Theory</span>
+        <h3>{{ page.concept.title }}</h3>
+        <p class="pp-prose">{{ page.concept.explanation }}</p>
+
+        @if (page.concept.whyUseIt || page.concept.whereUsed || page.concept.benefitsAndImpact) {
+        <div class="pp-context-grid">
+          @if (page.concept.whyUseIt) {
+          <div class="pp-context-box">
+            <strong><span class="material-icons" aria-hidden="true">help_outline</span> Why use it</strong>
+            <p>{{ page.concept.whyUseIt }}</p>
+          </div>
+          }
+          @if (page.concept.whereUsed) {
+          <div class="pp-context-box">
+            <strong><span class="material-icons" aria-hidden="true">layers</span> Where used in real apps</strong>
+            <p>{{ page.concept.whereUsed }}</p>
+          </div>
+          }
+          @if (page.concept.benefitsAndImpact) {
+          <div class="pp-context-box pp-context-box--wide">
+            <strong><span class="material-icons" aria-hidden="true">trending_up</span> Benefits &amp; production impact</strong>
+            <p>{{ page.concept.benefitsAndImpact }}</p>
+          </div>
+          }
+        </div>
+        }
+
+        @if (page.concept.keyTakeaway) {
+        <div class="pp-takeaway">
+          <span class="material-icons" aria-hidden="true">lightbulb</span>
+          <div>
+            <strong>Interview Takeaway</strong>
+            <p>{{ page.concept.keyTakeaway }}</p>
+          </div>
+        </div>
+        }
+      </div>
+      }
+
+      @if (page.kind === 'code') {
+      <div class="pp-guide-block">
+        <span class="pp-page-tag">Concept {{ page.index }} · Practical Code</span>
+        <h3>{{ page.concept.title }} in Practice</h3>
+
+        <!-- IDE-Style File Path Header + Copy Button -->
+        <div class="pp-ide-frame">
+          <div class="pp-ide-bar">
+            <span class="pp-ide-file">
+              <span class="material-icons" aria-hidden="true">code</span>
+              {{ page.concept.fileName || 'Example Snippet' }}
+            </span>
+            <button type="button" class="pp-btn pp-btn--ghost pp-btn--sm" (click)="copySnippet(page.concept.codeSnippet!, currentPageIndex())">
+              <span class="material-icons" aria-hidden="true">{{ copiedPageIndex() === currentPageIndex() ? 'check' : 'content_copy' }}</span>
+              {{ copiedPageIndex() === currentPageIndex() ? 'Copied!' : 'Copy Code' }}
+            </button>
+          </div>
+          <pre class="pp-code pp-code--ide"><code>{{ page.concept.codeSnippet }}</code></pre>
+        </div>
+
+        @if (page.concept.codeWalkthrough?.length) {
+        <div class="pp-walkthrough">
+          <strong><span class="material-icons" aria-hidden="true">format_list_bulleted</span> How this code works (line-by-line)</strong>
+          <ul>
+            @for (step of page.concept.codeWalkthrough!; track $index) {
+            <li>{{ step }}</li>
+            }
+          </ul>
+        </div>
+        }
+
+        <div class="pp-practice-tip">
+          <span class="material-icons" aria-hidden="true">terminal</span>
+          <div>
+            <strong>Optional Hands-On Practice</strong>
+            <p>Copy this code snippet into your local IDE or sandbox file to test the behavior practically and build muscle memory.</p>
+          </div>
+        </div>
+      </div>
+      }
+
+      <!-- Lightweight Quota-Capped "Ask a Doubt" Mentor Panel on Concept & Code Pages -->
+      @if (page.kind === 'concept' || page.kind === 'code') {
+      <section class="pp-doubt-box" aria-label="Ask a doubt about this concept">
+        <button type="button" class="pp-doubt-toggle" (click)="toggleDoubtBox()">
+          <span class="material-icons" aria-hidden="true">live_help</span>
+          <span>Still confused about <strong>{{ page.concept.title }}</strong>? Ask a quick doubt</span>
+          <span class="material-icons pp-doubt-chev" aria-hidden="true">{{ doubtOpen() ? 'expand_less' : 'expand_more' }}</span>
+        </button>
+
+        @if (doubtOpen()) {
+        <div class="pp-doubt-body">
+          <div class="pp-doubt-input-row">
+            <input type="text" class="pp-input"
+              [ngModel]="doubtDraft()" (ngModelChange)="doubtDraft.set($event)"
+              (keydown.enter)="submitConceptDoubt()"
+              maxlength="400"
+              placeholder="e.g. Explain this like I'm a beginner, or what does line 3 mean?">
+            <button type="button" class="pp-btn pp-btn--primary"
+              [disabled]="doubtDraft().trim().length < 4 || isAskingDoubt()"
+              (click)="submitConceptDoubt()">
+              @if (isAskingDoubt()) {
+                <span class="material-icons pp-spin" aria-hidden="true">sync</span> Asking…
+              } @else {
+                Ask Coach
+              }
+            </button>
+          </div>
+
+          @if (doubtError()) {
+          <p class="pp-error-inline" role="alert">{{ doubtError() }}</p>
+          }
+
+          @if (doubtReply(); as reply) {
+          <div class="pp-doubt-reply">
+            <p>{{ reply.answer }}</p>
+            @if (reply.miniExample) {
+            <pre class="pp-code"><code>{{ reply.miniExample }}</code></pre>
+            }
+            <small class="pp-doubt-quota">{{ reply.remainingToday }} of {{ reply.dailyLimit }} quick doubts remaining today</small>
+          </div>
+          }
+        </div>
+        }
+      </section>
+      }
+
+      @if (page.kind === 'pitfalls') {
+      <div class="pp-guide-block">
+        <span class="pp-page-tag">Pitfalls &amp; Practical Exercise</span>
+        <h3>Common Interview Pitfalls</h3>
+        <ul class="pp-pitfalls">
+          @for (pit of page.pitfalls; track pit) {
+          <li><span class="material-icons" aria-hidden="true">warning_amber</span> {{ pit }}</li>
+          }
+        </ul>
+
+        @if (page.practicePrompt) {
+        <div class="pp-drill">
+          <div class="pp-drill__body">
+            <strong>10-Minute Hands-On Exercise</strong>
+            @for (segment of practicePromptSegments(); track $index; let segIdx = $index) {
+              @if (segment.kind === 'code') {
+              <div class="pp-drill__code-wrap">
+                <button type="button" class="pp-btn pp-btn--ghost pp-btn--sm pp-drill__copy"
+                  (click)="copySnippet(segment.content, 1000 + segIdx)">
+                  <span class="material-icons" aria-hidden="true">{{ copiedPageIndex() === (1000 + segIdx) ? 'check' : 'content_copy' }}</span>
+                  {{ copiedPageIndex() === (1000 + segIdx) ? 'Copied!' : 'Copy Code' }}
+                </button>
+                <pre class="pp-code"><code>{{ segment.content }}</code></pre>
+              </div>
+              } @else {
+              <p>{{ segment.content }}</p>
+              }
+            }
+          </div>
+        </div>
+        }
+      </div>
+      }
+    </div>
+  </div>
+  }
+
+  <div slot="footer" class="pp-drawer-footer">
+    <div class="pp-drawer-footer__left">
+      <button type="button" class="pp-btn pp-btn--ghost" [disabled]="currentPageIndex() === 0" (click)="prevPage()">
+        <span class="material-icons" aria-hidden="true">arrow_back</span> Previous
+      </button>
+      <button type="button" class="pp-btn pp-btn--ghost pp-btn--sm"
+        [disabled]="isRegeneratingSheet()"
+        (click)="regenerateCurrentLesson()"
+        title="Regenerate this day's lesson & code snippets">
+        <span class="material-icons" [class.pp-spin]="isRegeneratingSheet()" aria-hidden="true">refresh</span>
+        {{ isRegeneratingSheet() ? 'Refreshing…' : 'Refresh Lesson' }}
+      </button>
+    </div>
+
+    <div class="pp-drawer-footer__right">
+      @if (!allPagesVisited() && currentPageIndex() === lessonPages().length - 1) {
+      <span class="pp-unlock-hint-inline">Read all pages ({{ visitedPages().length }}/{{ lessonPages().length }}) to unlock Quiz</span>
+      }
+
+      @if (currentPageIndex() < lessonPages().length - 1) {
+      <button type="button" class="pp-btn pp-btn--primary" (click)="nextPage()">
+        Next Page <span class="material-icons" aria-hidden="true">arrow_forward</span>
+      </button>
+      } @else {
+      <button type="button" class="pp-btn pp-btn--success-solid" [disabled]="!allPagesVisited()" (click)="openDayQuiz(false)">
+        <span class="material-icons" aria-hidden="true">quiz</span>
+        {{ isDayCompleted(activeWeek(), selectedDayIndex())
+          ? 'Retake 10-Q Day Quiz'
+          : 'Complete Module & Start 10-Q Quiz' }}
+      </button>
+      }
+    </div>
+  </div>
+</mi-dialog>
+}
 
 <!-- Timed 10-Question Paginated Day Revision Quiz Modal (with Last-3 Attempt Tabs & Centered Celebration) -->
 @if (showQuizModal() && selectedDay(); as quizDay) {
@@ -735,13 +887,53 @@
           <span class="material-icons" aria-hidden="true">timer_off</span> Time expired — your answered questions were graded automatically.
         </p>
         }
+        <!-- Zero-Token Concept Strength & Brush-Up Summary -->
+        @if (quizConceptBreakdown().strong.length > 0 || quizConceptBreakdown().brushUp.length > 0) {
+        <div class="pp-concept-summary">
+          @if (quizConceptBreakdown().strong.length > 0) {
+          <div class="pp-concept-summary__group pp-concept-summary__group--ok">
+            <strong><span class="material-icons" aria-hidden="true">check_circle</span> Strong areas</strong>
+            <div class="pp-concept-chips">
+              @for (item of quizConceptBreakdown().strong; track item) {
+              <span class="pp-concept-chip pp-concept-chip--ok">{{ item }}</span>
+              }
+            </div>
+          </div>
+          }
+          @if (quizConceptBreakdown().brushUp.length > 0) {
+          <div class="pp-concept-summary__group pp-concept-summary__group--warn">
+            <strong><span class="material-icons" aria-hidden="true">auto_fix_high</span> Needs a quick brush-up</strong>
+            <div class="pp-concept-chips">
+              @for (item of quizConceptBreakdown().brushUp; track item.label) {
+                @if (item.pageIndex !== null) {
+                <button type="button" class="pp-concept-chip pp-concept-chip--warn pp-concept-chip--btn"
+                  (click)="jumpToConceptPage(item.pageIndex)"
+                  title="Jump straight to this concept's lesson page">
+                  {{ item.label }} <span class="material-icons" aria-hidden="true">open_in_new</span>
+                </button>
+                } @else {
+                <span class="pp-concept-chip pp-concept-chip--warn">{{ item.label }}</span>
+                }
+              }
+            </div>
+          </div>
+          }
+        </div>
+        }
+
         <div class="pp-celebrate__actions">
           <button type="button" class="pp-btn pp-btn--ghost" (click)="openReviewAnswers()">
             <span class="material-icons" aria-hidden="true">fact_check</span> Review Answers &amp; Explanations
           </button>
-          <button type="button" class="pp-btn pp-btn--primary" (click)="closeQuizModal()">
+          @if (isDayCompleted(activeWeek(), selectedDayIndex()) && nextPendingDay(); as nextDay) {
+          <button type="button" class="pp-btn pp-btn--primary" (click)="closeQuizModal(true)">
+            Continue to {{ nextDay.label }} <span class="material-icons" aria-hidden="true">arrow_forward</span>
+          </button>
+          } @else {
+          <button type="button" class="pp-btn pp-btn--primary" (click)="closeQuizModal(false)">
             <span class="material-icons" aria-hidden="true">check_circle</span> Done
           </button>
+          }
         </div>
       </div>
       } @else if (quizPhase() === 'taking' && currentQuizQuestion()) {
@@ -845,37 +1037,10 @@
       }
       } @else {
       <span class="pp-quiz-modal__meta">Showing up to 3 latest saved attempts (lightweight storage)</span>
-      <button type="button" class="pp-btn pp-btn--primary" (click)="closeQuizModal()">Done</button>
+      <button type="button" class="pp-btn pp-btn--primary" (click)="closeQuizModal(true)">Done</button>
       }
     </div>
     }
   </div>
 </div>
-}
-
-<!-- Rendered outside <main @fadeUp> so enter-animation transforms never clip position: fixed modals -->
-@if (confirmDeleteTarget()) {
-<app-confirm-modal
-  title="Delete prep plan?"
-  [message]="confirmDeleteMessage()"
-  confirmLabel="Delete"
-  cancelLabel="Keep it"
-  variant="danger"
-  (confirmed)="confirmDeletePlan()"
-  (cancelled)="cancelDeletePlan()">
-</app-confirm-modal>
-}
-
-@if (showPlanLimitModal()) {
-<app-confirm-modal
-  [title]="isPremiumOrAdmin() ? 'Maximum 5 active plans reached' : '1 active Prep Plan limit reached'"
-  [message]="isPremiumOrAdmin()
-    ? 'You can keep up to 5 active 4-week prep plans at once. Delete an older plan card on your dashboard to create a new one.'
-    : 'Free accounts can keep 1 active 4-week prep plan at a time. Delete your current plan card first if you want to generate a fresh schedule.'"
-  confirmLabel="Got it"
-  cancelLabel=""
-  variant="warning"
-  (confirmed)="showPlanLimitModal.set(false)"
-  (cancelled)="showPlanLimitModal.set(false)">
-</app-confirm-modal>
 }

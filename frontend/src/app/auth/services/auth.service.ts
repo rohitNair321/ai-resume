@@ -255,6 +255,10 @@ export class AuthService {
     return this.http.put(`${this.apiV1BaseUrl}/update-password`, passwordData, this.httpOptions);
   }
 
+  /**
+   * Clears in-memory Angular Signals and browser storage for an unauthenticated session
+   * (used by the HTTP 401 interceptor when a session expires mid-flight).
+   */
   logoutState(): void {
     this.chatService.clearSessions();
     this.user.set(null);
@@ -265,16 +269,26 @@ export class AuthService {
     this.localStorageService.clear();
   }
 
+  /**
+   * Ends the server session and performs a clean full redirect to `/`.
+   * Intentionally clears storage and navigates BEFORE mutating auth signals so protected
+   * pages (e.g. Prep Plan) never flash `<app-auth-required>` during page teardown.
+   */
   logout(): void {
+    const finishRedirect = () => {
+      try {
+        this.localStorageService.clear();
+        if (typeof sessionStorage !== 'undefined') {
+          sessionStorage.removeItem('prepai_active_analysis_v1');
+          sessionStorage.removeItem(AUTH_RETURN_URL_KEY);
+        }
+      } catch { /* storage unavailable */ }
+      window.location.replace('/');
+    };
+
     this.http.post(`${this.apiV1BaseUrl}/logout`, {}, this.httpOptions).subscribe({
-      next: () => {
-        this.logoutState();
-        location.href = '/';
-      },
-      error: () => {
-        this.logoutState();
-        location.href = '/';
-      }
+      next: () => finishRedirect(),
+      error: () => finishRedirect(),
     });
   }
 }

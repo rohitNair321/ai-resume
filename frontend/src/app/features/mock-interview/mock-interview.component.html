@@ -47,13 +47,14 @@
           <p class="mi-source-hint">Loading your saved resumes…</p>
           } @else if (savedResumes().length > 0) {
           <div class="mi-resume-picker">
-            <app-select
+            <mi-select
               [options]="resumeSelectOptions()"
-              [value]="selectedResumeId()"
-              (valueChange)="selectedResumeId.set($event)"
+              [value]="selectedResumeId() ?? ''"
+              (miChange)="selectedResumeId.set($event.detail.value)"
               placeholder="Choose a saved resume"
-              leadingIcon="description">
-            </app-select>
+              [searchable]="savedResumes().length > 4"
+              [sound]="false">
+            </mi-select>
             @if (selectedResume()?.skills?.length) {
             <div class="mi-resume-skills">
               @for (s of selectedResume()!.skills.slice(0, 6); track s) {
@@ -169,9 +170,9 @@
       </section>
       }
 
-      @if (error()) {
+      @if (error() || voice.error()) {
       <div class="mi-error" @fadeIn>
-        <span class="material-icons">error_outline</span>{{ error() }}
+        <span class="material-icons">error_outline</span>{{ error() || voice.error() }}
       </div>
       }
 
@@ -366,9 +367,9 @@
       </div>
       }
 
-      @if (error()) {
+      @if (error() || voice.error()) {
       <div class="mi-error" @fadeIn>
-        <span class="material-icons">error_outline</span>{{ error() }}
+        <span class="material-icons">error_outline</span>{{ error() || voice.error() }}
       </div>
       }
 
@@ -463,6 +464,13 @@
         <div class="mi-run-error" [class.mi-run-error--info]="!run.supported">
           <span class="material-icons">{{ run.timedOut ? 'timer_off' : !run.supported ? 'info_outline' : 'error_outline' }}</span>
           <span>{{ run.error }}</span>
+        </div>
+        }
+
+        @if (!run.error && run.note) {
+        <div class="mi-run-error mi-run-error--info">
+          <span class="material-icons">info_outline</span>
+          <span>{{ run.note }}</span>
         </div>
         }
 

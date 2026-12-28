@@ -1,6 +1,8 @@
 using System.ComponentModel.DataAnnotations;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using ResumeAnalyzer.Api.Common;
+using ResumeAnalyzer.Api.Config;
 using ResumeAnalyzer.Api.Modules.Auth;
 using ResumeAnalyzer.Api.Modules.Billing;
 
@@ -72,14 +74,17 @@ public class ResumeController : ControllerBase
     }
 
     [HttpPost("upload")]
+    [AuthGuard]
+    [EnableRateLimiting("ai")]
     [RequestSizeLimit(MaxUploadBytes + 64 * 1024)]
     [RequestFormLimits(MultipartBodyLengthLimit = MaxUploadBytes + 64 * 1024)]
     public async Task<IActionResult> UploadResume(IFormFile? file)
     {
         await ValidatePdfUpload(file);
-        var session = await _sessionService.GetOrCreate(Request, Response)
-            ?? throw new UnauthorizedException("An active session is required");
-        return Ok((await _resumeService.ExtractResume(file!, session.UserId, session.Token)).ToResponse());
+        var userId = HttpContext.RequiredUser().Id;
+        await _plans.EnsureAndConsume(userId, UsageMetrics.ResumeAnalysis);
+        _aiTier.Premium = await _plans.IsPremium(userId);
+        return Ok((await _resumeService.ExtractResume(file!, userId, null)).ToResponse());
     }
 
     [HttpGet("mine")]
@@ -160,6 +165,7 @@ public class ResumeController : ControllerBase
     }
 
     [HttpPost("tailor")]
+    [EnableRateLimiting("ai")]
     public async Task<IActionResult> TailorResume([FromBody] TailorDto dto)
     {
         // Resume tailoring is a Pro feature.
@@ -179,6 +185,7 @@ public class ResumeController : ControllerBase
 
     [HttpPost("documents/import/{resumeId}")]
     [AuthGuard]
+    [EnableRateLimiting("ai")]
     public async Task<IActionResult> ImportDocument(string resumeId)
     {
         var session = HttpContext.CurrentSession();
@@ -244,6 +251,7 @@ public class ResumeController : ControllerBase
 
     [HttpPost("documents/{id}/enhance/summary")]
     [AuthGuard]
+    [EnableRateLimiting("ai")]
     public async Task<IActionResult> EnhanceSummary(string id, [FromBody] EnhanceSummaryDto dto)
     {
         var result = await _docService.EnhanceSummary(id, HttpContext.RequiredUser().Id, dto.Tone);
@@ -252,6 +260,7 @@ public class ResumeController : ControllerBase
 
     [HttpPost("documents/{id}/enhance/bullet")]
     [AuthGuard]
+    [EnableRateLimiting("ai")]
     public async Task<IActionResult> EnhanceBullet(string id, [FromBody] EnhanceBulletDto dto)
     {
         var result = await _docService.EnhanceBullet(id, HttpContext.RequiredUser().Id, dto.BulletText, dto.JobTitle);
@@ -260,6 +269,7 @@ public class ResumeController : ControllerBase
 
     [HttpPost("documents/{id}/suggest-skills")]
     [AuthGuard]
+    [EnableRateLimiting("ai")]
     public async Task<IActionResult> SuggestSkills(string id)
     {
         var result = await _docService.SuggestSkills(id, HttpContext.RequiredUser().Id);
@@ -268,6 +278,7 @@ public class ResumeController : ControllerBase
 
     [HttpPost("documents/{id}/enhance/section")]
     [AuthGuard]
+    [EnableRateLimiting("ai")]
     public async Task<IActionResult> ImproveSection(string id, [FromBody] ImproveSectionDto dto)
     {
         var result = await _docService.ImproveSection(id, HttpContext.RequiredUser().Id, dto.Section, dto.Content);
