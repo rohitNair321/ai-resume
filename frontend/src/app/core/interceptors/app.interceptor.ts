@@ -1,10 +1,9 @@
 import { HttpInterceptorFn, HttpErrorResponse } from '@angular/common/http';
 import { inject } from '@angular/core';
 import { Router } from '@angular/router';
-import { catchError, finalize, throwError } from 'rxjs';
+import { catchError, throwError } from 'rxjs';
 import { AuthService } from 'src/app/auth/services/auth.service';
-import { AlertService } from '../services/alert.service'; // Adjust path
-import { LoadingService } from '../services/loading.service'; // Adjust path
+import { AlertService } from '../services/alert.service';
 import { BillingService } from '../services/billing.service';
 
 // export const authInterceptor: HttpInterceptorFn = (req, next) => {
@@ -74,7 +73,6 @@ export const authInterceptor: HttpInterceptorFn = (req, next) => {
   const auth = inject(AuthService);
   const router = inject(Router);
   const alert = inject(AlertService);
-  const loading = inject(LoadingService);
   const billing = inject(BillingService);
 
   const token = auth.token();
@@ -130,7 +128,6 @@ export const authInterceptor: HttpInterceptorFn = (req, next) => {
           break;
       }
       return throwError(() => err);
-    }),
-    finalize(() => loading.hide())
+    })
   );
 };

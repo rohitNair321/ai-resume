@@ -1,5 +1,5 @@
 import {
-  Component, ChangeDetectionStrategy, Injector, OnInit, OnDestroy,
+  Component, ChangeDetectionStrategy, ElementRef, Injector, OnInit, OnDestroy,
   signal, computed, effect,
 } from '@angular/core';
 import { CommonModule } from '@angular/common';
@@ -7,11 +7,12 @@ import { FormsModule } from '@angular/forms';
 import { HttpClient } from '@angular/common/http';
 import { inject } from '@angular/core';
 import { ActivatedRoute } from '@angular/router';
+import { finalize } from 'rxjs';
 import { CommonApp } from 'src/app/core/services/common';
 import { VoiceService } from 'src/app/core/services/voice.service';
 import { AuthRequiredComponent } from 'src/app/shared/components/auth-required/auth-required.component';
 import { CodeEditorComponent } from 'src/app/shared/components/code-editor/code-editor.component';
-import { MiSelect, type MiSelectOption } from '@mimas-ui/angular';
+import { MiSelect, miAlert, type MiSelectOption } from '@mimas-ui/angular';
 import { CodeReview, SavedResumeSummary } from 'src/app/core/services/chat-api.service';
 import { CodeRunResult, CodeRunnerService } from 'src/app/core/services/code-runner.service';
 import { AnalysisStateService } from 'src/app/core/services/analysis-state.service';
@@ -121,6 +122,7 @@ const MODES: { id: Mode; label: string; icon: string; desc: string }[] = [
 })
 export class MockInterviewComponent extends CommonApp implements OnInit, OnDestroy {
   private readonly http   = inject(HttpClient);
+  private readonly hostRef = inject(ElementRef<HTMLElement>);
   private readonly codeRunner = inject(CodeRunnerService);
   private readonly analysisState = inject(AnalysisStateService);
   readonly voice          = inject(VoiceService);
@@ -143,6 +145,28 @@ export class MockInterviewComponent extends CommonApp implements OnInit, OnDestr
   readonly selectedResume = computed(() =>
     this.savedResumes().find(r => r.id === this.selectedResumeId()) ?? null
   );
+
+  /** Splits comma-grouped resume skill categories into crisp short pills for compact mobile/desktop display. */
+  readonly parsedResumeSkills = computed<string[]>(() => {
+    const raw = this.selectedResume()?.skills ?? [];
+    const seen = new Set<string>();
+    const tags: string[] = [];
+    for (const entry of raw) {
+      for (const token of String(entry ?? '').split(/[,;|]/)) {
+        const clean = token.replace(/\s+/g, ' ').trim();
+        if (!clean) continue;
+        const truncated = clean.length > 28 ? `${clean.slice(0, 26).trimEnd()}…` : clean;
+        const key = truncated.toLowerCase();
+        if (seen.has(key)) continue;
+        seen.add(key);
+        tags.push(truncated);
+      }
+    }
+    return tags;
+  });
+
+  readonly compactResumeSkills = computed<string[]>(() => this.parsedResumeSkills().slice(0, 6));
+  readonly extraResumeSkillCount = computed<number>(() => Math.max(0, this.parsedResumeSkills().length - 6));
 
   readonly resumeSelectOptions = computed<MiSelectOption[]>(() =>
     this.savedResumes().map(resume => ({
@@ -176,8 +200,9 @@ export class MockInterviewComponent extends CommonApp implements OnInit, OnDestr
   readonly recentAttempts = signal<PastMockSession[]>([]);
   readonly showAllAttempts = signal(false);
   readonly deletingAttemptId = signal<string | null>(null);
+  private _confirmingDelete = false;
   readonly visibleAttempts = computed(() =>
-    this.showAllAttempts() ? this.recentAttempts() : this.recentAttempts().slice(0, 5)
+    this.showAllAttempts() ? this.recentAttempts() : this.recentAttempts().slice(0, 2)
   );
 
   // Strict Follow-Up Drilling state (Milestone A.6)
@@ -191,7 +216,11 @@ export class MockInterviewComponent extends CommonApp implements OnInit, OnDestr
   // Tracks background evaluations in Exam Mode so final submit awaits any in-flight HTTP calls
   private _pendingEvals: Promise<void>[] = [];
 
-  // Voice (Phase 14.1) — TTS + ASR via VoiceService
+  // Voice (Phase 14.1) — TTS + ASR via VoiceService (touch devices use native keyboard mic)
+  readonly isTouchDevice  =
+    typeof window !== 'undefined' &&
+    typeof window.matchMedia === 'function' &&
+    window.matchMedia('(pointer: coarse)').matches;
   readonly voiceMode      = signal(false);   // hands-free: speak question → auto-listen
 
   // Coding pane (Phase 14.2 + Milestone A.5 Web Worker Run Code)
@@ -334,21 +363,43 @@ export class MockInterviewComponent extends CommonApp implements OnInit, OnDestr
       });
   }
 
-  deleteAttempt(attempt: PastMockSession, event: Event) {
+  async deleteAttempt(attempt: PastMockSession, event: Event) {
     event.stopPropagation();
-    if (this.deletingAttemptId()) return;
-    this.deletingAttemptId.set(attempt.id);
-    this.http.delete<any>(`${this.appService.api.interview}/session/${attempt.id}`, { withCredentials: true })
-      .subscribe({
-        next: () => {
-          this.recentAttempts.update(list => list.filter(s => s.id !== attempt.id));
-          this.deletingAttemptId.set(null);
-        },
-        error: () => {
-          this.deletingAttemptId.set(null);
-          this.error.set('Could not delete that attempt. Please try again.');
-        },
+    if (this._confirmingDelete || this.deletingAttemptId()) return;
+
+    this._confirmingDelete = true;
+    let confirmed = false;
+    try {
+      const scoreSummary = attempt.status === 'completed'
+        ? ` (${Math.round((attempt.avgScore ?? 0) * 10)}%)`
+        : ' (in progress)';
+      confirmed = await miAlert({
+        variant: 'warning',
+        confirmVariant: 'danger',
+        title: 'Delete mock attempt?',
+        message: `Remove this ${attempt.mode} session${scoreSummary}? This action cannot be undone.`,
+        confirmText: 'Delete',
+        cancelText: 'Cancel',
+        showCancel: true,
+        sound: false,
       });
+    } finally {
+      this._confirmingDelete = false;
+    }
+    if (!confirmed) return;
+
+    this.deletingAttemptId.set(attempt.id);
+    this.http.delete<any>(`${this.appService.api.interview}/session/${attempt.id}`, { withCredentials: true }).pipe(
+      finalize(() => this.deletingAttemptId.set(null)),
+    ).subscribe({
+      next: () => {
+        this.recentAttempts.update(list => list.filter(s => s.id !== attempt.id));
+        this.alertService.showAlert('Mock attempt deleted.', 'success');
+      },
+      error: () => {
+        this.alertService.showAlert('Could not delete that attempt. Please try again.', 'error');
+      },
+    });
   }
 
   openAttempt(attempt: PastMockSession) {
@@ -356,6 +407,16 @@ export class MockInterviewComponent extends CommonApp implements OnInit, OnDestr
       this._viewCompletedSession(attempt.id);
     } else {
       this._resumeSession(attempt.id);
+    }
+  }
+
+  /** Selects a question on the Split Scorecard while keeping the compact mobile pill bar and detail visible together. */
+  selectScorecardQuestion(index: number): void {
+    this.selectedScorecardIndex.set(index);
+    if (typeof window !== 'undefined' && window.innerWidth <= 780) {
+      requestAnimationFrame(() => {
+        this.hostRef.nativeElement.querySelector('.mi-sc-nav')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      });
     }
   }
 
@@ -544,11 +605,18 @@ export class MockInterviewComponent extends CommonApp implements OnInit, OnDestr
     this.isReviewing.set(true);
     this.codeReview.set(null);
     this.error.set(null);
-    this.aiChatService.reviewCode(qText, code, this.codeLanguage()).subscribe({
-      next: (r: CodeReview) => { this.codeReview.set(r); this.isReviewing.set(false); },
+    const releaseLoader = this.loading.start('Reviewing your code & complexity…');
+    this.aiChatService.reviewCode(qText, code, this.codeLanguage()).pipe(
+      finalize(() => {
+        this.isReviewing.set(false);
+        releaseLoader();
+      }),
+    ).subscribe({
+      next: (r: CodeReview) => {
+        this.codeReview.set(r);
+      },
       error: (err: any) => {
         this.error.set(err?.error?.message ?? 'Code review failed. Please try again.');
-        this.isReviewing.set(false);
       },
     });
   }
@@ -613,6 +681,11 @@ export class MockInterviewComponent extends CommonApp implements OnInit, OnDestr
     if (!this.canStartSession()) return;
     this.isLoading.set(true);
     this.error.set(null);
+    const releaseLoader = this.loading.start(
+      this.selectedMode() === 'coding'
+        ? 'Generating coding arena challenges…'
+        : 'Preparing your mock interview questions…'
+    );
 
     const usingRole = this.practiceSource() === 'role';
     const effectiveResumeId = usingRole ? null : (this.selectedResumeId() ?? this._resumeId);
@@ -628,6 +701,11 @@ export class MockInterviewComponent extends CommonApp implements OnInit, OnDestr
         targetRole:     effectiveTargetRole,
       },
       { withCredentials: true },
+    ).pipe(
+      finalize(() => {
+        this.isLoading.set(false);
+        releaseLoader();
+      }),
     ).subscribe({
       next: (res) => {
         const data = res.data ?? res;
@@ -647,14 +725,12 @@ export class MockInterviewComponent extends CommonApp implements OnInit, OnDestr
         this.sessionComplete.set(false);
         this.nextIndex.set(null);
         this.adaptNote.set(null);
-        this.isLoading.set(false);
         this.phase.set('question');
         this._startTimer();
         this._askCurrentQuestion();
       },
       error: (err) => {
         this.error.set(err?.error?.message ?? 'Failed to start session. Run the pipeline first.');
-        this.isLoading.set(false);
       },
     });
   }
@@ -763,11 +839,13 @@ export class MockInterviewComponent extends CommonApp implements OnInit, OnDestr
 
   private async _finalizeExamSession() {
     this.isFinalizing.set(true);
+    const releaseLoader = this.loading.start('Scoring your answers & preparing scorecard…');
     try {
       await Promise.all(this._pendingEvals);
     } finally {
       this._pendingEvals = [];
       this.isFinalizing.set(false);
+      releaseLoader();
       this._finishSession();
     }
   }

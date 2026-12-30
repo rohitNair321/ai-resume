@@ -4,17 +4,15 @@ import {
 } from '@angular/core';
 import { CommonModule, isPlatformBrowser } from '@angular/common';
 import { ProfileMenuComponent } from '../profile-menu/profile-menu.component';
-import { NotificationBellComponent } from '../notification-bell/notification-bell.component';
 import { CommonApp } from 'src/app/core/services/common';
 import { RouterModule } from '@angular/router';
-import { MenuItem } from 'src/app/core/config/menuItem.config';
 
 const MOBILE_BREAKPOINT = 900;
 
 @Component({
   selector: 'app-navigation',
   standalone: true,
-  imports: [CommonModule, ProfileMenuComponent, RouterModule, NotificationBellComponent],
+  imports: [CommonModule, ProfileMenuComponent, RouterModule],
   templateUrl: './navigation.component.html',
   styleUrls: ['./navigation.component.scss'],
 })
@@ -54,10 +52,6 @@ export class NavigationComponent extends CommonApp implements OnInit, OnDestroy 
       this.config.appConfiguration.collapsed = next;
       this.isSidebarCollapsedChange.emit(next);
     }
-  }
-
-  onMenuItemClick(item: MenuItem) {
-    if (item.action) item.action();
   }
 
   private _handleResize(): void {

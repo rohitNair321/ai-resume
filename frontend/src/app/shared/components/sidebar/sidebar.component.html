@@ -19,7 +19,7 @@
       }
 
       @for (item of primaryMenuItems(); track item.key || item.label) {
-      @if (!featureFlags.isHiddenForGuest(item.featureKey)) {
+      @if (featureFlags.canAccess(item.featureKey)) {
       <li class="sidebar__item" [class.sidebar__item--expanded]="item.expanded">
         @if (item.subMenu?.length) {
         <button class="sidebar__link" (click)="item.expanded = !item.expanded" [title]="item.tooltip ?? ''">
@@ -51,23 +51,9 @@
           }
         </ul>
         }
-        } @else if (featureFlags.isDisabledForUser(item.featureKey)) {
-        <span
-          class="sidebar__link sidebar__link--disabled"
-          aria-disabled="true"
-          [title]="(item.tooltip || item.label) + ' — Coming soon'">
-          <span class="material-icons sidebar__icon">{{ item.icon || 'circle' }}</span>
-          @if (!appConfig.appConfiguration.collapsed) {
-          <span class="sidebar__label">{{ item.label }}</span>
-          @if (featureFlags.badgeLabel(item.featureKey); as badge) {
-          <span class="sidebar__badge sidebar__badge--soon">{{ badge }}</span>
-          }
-          }
-        </span>
         } @else if (item.action) {
         <button
           class="sidebar__link"
-          [class.sidebar__link--primary]="item.key === 'new-chat'"
           [class.active-item]="isMenuItemActive(item)"
           (click)="onMenuItemClick(item)"
           [title]="item.tooltip ?? ''">
@@ -174,12 +160,13 @@
   </div>
   }
 
+  @if (!appConfig.appConfiguration.isMobile || !isAuthenticated() || featureFlags.canAccess('pricing')) {
   <div class="sidebar__footer">
 
     @if (navPlacement() === 'sidebar') {
 
-    <!-- ── Profile card (authenticated) ──────────────────────────────────── -->
-    @if (isAuthenticated()) {
+    <!-- ── Profile card (desktop sidebar only — mobile topbar already displays ProfileMenu) ── -->
+    @if (isAuthenticated() && !appConfig.appConfiguration.isMobile) {
     <div class="sidebar__profile-card" (click)="$event.stopPropagation()">
 
       <button class="sidebar__profile-trigger"
@@ -227,18 +214,8 @@
     </div>
     }
 
-    <!-- ── Subtle Pricing link in footer (hidden for guests; disabled "Soon" for users; Admin preview) -->
-    @if (!featureFlags.isHiddenForGuest('pricing')) {
-    @if (featureFlags.isDisabledForUser('pricing')) {
-    <span class="sidebar__link sidebar__link--footer sidebar__link--disabled" aria-disabled="true"
-      title="Sprint Pass pricing — Coming soon">
-      <span class="material-icons sidebar__icon">bolt</span>
-      @if (!appConfig.appConfiguration.collapsed) {
-      <span class="sidebar__label">Pricing</span>
-      <span class="sidebar__badge sidebar__badge--soon">Soon</span>
-      }
-    </span>
-    } @else {
+    <!-- ── Subtle Pricing link in footer (Admin preview only until monetization launches) -->
+    @if (featureFlags.canAccess('pricing')) {
     <a routerLink="/pricing" class="sidebar__link sidebar__link--footer"
       [class.active-item]="activeUrl().startsWith('/pricing')"
       title="View Free and Pro Sprint Pass plans">
@@ -251,9 +228,9 @@
       }
     </a>
     }
-    }
 
-    <!-- ── Theme toggle + notifications ─────────────────────────────────── -->
+    <!-- ── Theme toggle (desktop sidebar only — mobile topbar already displays the theme button) ── -->
+    @if (!appConfig.appConfiguration.isMobile) {
     <div class="sidebar__footer-row" [class.sidebar__footer-row--collapsed]="appConfig.appConfiguration.collapsed">
       <button class="sidebar__link sidebar__link--footer" (click)="toggleTheme()"
         [title]="themeService.isDark() ? 'Switch to Light Mode' : 'Switch to Dark Mode'"
@@ -263,8 +240,8 @@
         <span class="sidebar__label">{{ themeService.isDark() ? 'Light theme' : 'Dark theme' }}</span>
         }
       </button>
-      <app-notification-bell class="nb--left sidebar__bell"></app-notification-bell>
     </div>
+    }
 
     <!-- ── Login button (guests only) ────────────────────────────────────── -->
     @if (!isAuthenticated()) {
@@ -280,4 +257,5 @@
     }
 
   </div>
+  }
 </aside>

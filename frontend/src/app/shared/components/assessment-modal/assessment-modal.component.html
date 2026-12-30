@@ -8,10 +8,11 @@
     @if (phase() === 'active' && currentQuestion(); as q) {
     <header class="am-header">
       <div class="am-header__left">
-        <span class="am-pill am-pill--lock">
-          <span class="material-icons" aria-hidden="true">lock</span> Focused Mode
+        <span class="am-pill am-pill--lock" title="Focused Mode">
+          <span class="material-icons" aria-hidden="true">lock</span>
+          <span class="am-pill__label">Focused Mode</span>
         </span>
-        <span class="am-q-count">Question {{ currentIndex() + 1 }} of {{ questions.length }}</span>
+        <span class="am-q-count"><span class="am-q-word">Question </span>{{ currentIndex() + 1 }}<span class="am-q-of"> of </span><span class="am-q-slash">/</span>{{ questions.length }}</span>
         @if (q.difficulty) {
         <span class="am-diff" [class]="'am-diff--' + (q.difficulty || 'medium')">{{ q.difficulty }}</span>
         }
@@ -61,9 +62,14 @@
     }
 
     <div class="am-body am-no-select">
-      @if (q.targetSkill) {
-      <span class="am-skill-chip">{{ q.targetSkill }}</span>
-      }
+      <div class="am-body-meta">
+        @if (q.targetSkill) {
+        <span class="am-skill-chip">{{ q.targetSkill }}</span>
+        }
+        <span class="am-body-type-chip" [class.am-body-type-chip--multi]="currentType() === 'multi'">
+          {{ currentType() === 'multi' ? 'Select all that apply' : currentType() === 'text' ? 'Short written answer' : 'Single choice' }}
+        </span>
+      </div>
       <h2 class="am-question-text">{{ q.questionText || q.question }}</h2>
 
       @if (currentType() === 'text') {
@@ -139,7 +145,7 @@
         <span class="am-pill am-pill--done">
           <span class="material-icons" aria-hidden="true">emoji_events</span> Assessment Complete
         </span>
-        <span class="am-q-count">Detailed Attempt Breakdown</span>
+        <span class="am-q-count am-scorecard-subtitle">Detailed Attempt Breakdown</span>
       </div>
       <div class="am-header__right">
         @if (questions.length > 0) {
@@ -155,6 +161,7 @@
 
     @if (attemptTabs().length > 1) {
     <div class="am-attempts-bar">
+      <span class="am-attempts-label">Attempts</span>
       <mi-tabs
         variant="pill"
         [tabs]="attemptTabs()"
@@ -163,7 +170,7 @@
         (miChange)="onAttemptTabChange($event)">
       </mi-tabs>
       @if (totalRecordedAttempts() > 3) {
-      <span class="am-attempts-cap">Showing latest 3 of {{ totalRecordedAttempts() }} · Best {{ bestAttemptPercentage() }}%</span>
+      <span class="am-attempts-cap">Latest 3 of {{ totalRecordedAttempts() }} · Best {{ bestAttemptPercentage() }}%</span>
       }
     </div>
     }
@@ -217,7 +224,7 @@
             }
             <button type="button" class="am-btn am-btn--primary am-next-step__btn" (click)="launchTargetedPrepPlan()">
               <span class="material-icons" aria-hidden="true">calendar_month</span>
-              Build 4-Week Prep Plan for Gaps
+              Build 4-Week Prep Plan
             </button>
           </div>
           } @else if (isAuthenticated && r.percentage >= 80) {
@@ -236,7 +243,9 @@
           @for (ans of r.answers; track ans.questionIndex; let idx = $index) {
           <button type="button" role="tab" class="am-q-nav-item"
             [class.am-q-nav-item--active]="selectedReviewIndex() === idx"
-            (click)="selectedReviewIndex.set(idx)">
+            [attr.aria-selected]="selectedReviewIndex() === idx"
+            [attr.aria-label]="'Question ' + (idx + 1) + ': ' + (ans.targetSkill || ans.questionType) + ', ' + answerStatusLabel(ans)"
+            (click)="selectReviewQuestion(idx)">
             <span class="am-q-nav-dot" [class.am-q-nav-dot--ok]="ans.isCorrect" [class.am-q-nav-dot--mid]="!ans.isCorrect && ans.score >= 5">
               <span class="material-icons" aria-hidden="true">{{ ans.isCorrect ? 'check' : 'close' }}</span>
             </span>

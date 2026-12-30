@@ -81,7 +81,7 @@
     &[data-layout="sidebar"][data-collapsed="true"],
     &[data-layout="sidebar"][data-collapsed="false"],
     &[data-layout="navbar"] {
-      grid-template-columns: 1fr;
+      grid-template-columns: minmax(0, 1fr);
       grid-template-areas:
         "topbar"
         "content";
@@ -186,6 +186,7 @@
 // ── Content Body ──────────────────────────────────────────────
 .content-body {
   flex: 1;
+  min-width: 0;
   min-height: 0;   // critical: prevents flex blowout, establishes defined height for children
   overflow-y: auto;
   display: flex;

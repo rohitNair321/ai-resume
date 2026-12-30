@@ -5,6 +5,7 @@ import {
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { HttpClient } from '@angular/common/http';
+import { finalize } from 'rxjs';
 import { inject } from '@angular/core';
 import { CommonApp } from 'src/app/core/services/common';
 import { AnalysisStateService } from 'src/app/core/services/analysis-state.service';
@@ -94,6 +95,7 @@ export class CoverLetterComponent extends CommonApp implements OnChanges {
     this.isLoading.set(true);
     this.error.set(null);
     this.letterText.set('');
+    const releaseLoader = this.loading.start('Drafting your tailored cover letter…');
 
     const rid = this.resumeId;
     const jd = this.jobDescription;
@@ -103,16 +105,19 @@ export class CoverLetterComponent extends CommonApp implements OnChanges {
       `${this.appService.api.career}/cover-letter`,
       { resumeId: rid, jobDescription: jd, tone, language },
       { withCredentials: true },
+    ).pipe(
+      finalize(() => {
+        this.isLoading.set(false);
+        releaseLoader();
+      }),
     ).subscribe({
       next: (res) => {
         const text = res.data?.text ?? res.text ?? '';
         this.letterText.set(text);
         if (text) this.analysisState.setCoverLetter(rid, tone, jd, text);
-        this.isLoading.set(false);
       },
       error: (err) => {
         this.error.set(err?.error?.message ?? 'Cover letter generation failed.');
-        this.isLoading.set(false);
       },
     });
   }

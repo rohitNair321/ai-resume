@@ -27,6 +27,41 @@
       <p>Upload your PDF resume for an instant strength &amp; ATS audit, or paste a target job description for exact role fit and tailored bullets.</p>
     </div>
 
+    <!-- ── Compact Recent Analyses (Signed-in Users — surfaced above the fold on mobile & desktop) ── -->
+    @if (isAuthenticated() && recentSessions().length > 0) {
+    <section class="recent-strip recent-strip--top" aria-label="Recent resume analyses">
+      <div class="recent-strip__head">
+        <h2>Recent analyses</h2>
+        <span>Tap any report to pick up where you left off</span>
+      </div>
+      <div class="recent-strip__grid">
+        @for (session of recentSessions(); track session.id) {
+        <div class="recent-card" role="button" tabindex="0" (click)="openRecentSession(session)"
+          (keydown.enter)="openRecentSession(session)">
+          <div class="recent-card__top">
+            <span class="material-icons" aria-hidden="true">description</span>
+            <div class="recent-card__top-right">
+              @if (session.matchScore != null) {
+              <span class="recent-card__score" [class.recent-card__score--high]="session.matchScore >= 70">
+                {{ session.matchScore }}% fit
+              </span>
+              }
+              <button type="button" class="recent-card__delete"
+                (click)="deleteRecentSession(session, $event)"
+                (keydown.enter)="$event.stopPropagation()"
+                title="Delete analysis" aria-label="Delete analysis">
+                <span class="material-icons" aria-hidden="true">delete_outline</span>
+              </button>
+            </div>
+          </div>
+          <strong class="recent-card__title">{{ session.title }}</strong>
+          <span class="recent-card__meta">Open report →</span>
+        </div>
+        }
+      </div>
+    </section>
+    }
+
     <section class="entry-card" aria-label="Resume and job description">
       <div class="entry-card__fields">
         <div class="entry-field">
@@ -185,39 +220,6 @@
       </div>
     </div>
 
-    <!-- ── Compact Recent Analyses (Signed-in Users) ─────────────────────── -->
-    @if (isAuthenticated() && recentSessions().length > 0) {
-    <section class="recent-strip" aria-label="Recent resume analyses">
-      <div class="recent-strip__head">
-        <h2>Recent analyses</h2>
-        <span>Click any report to continue where you left off</span>
-      </div>
-      <div class="recent-strip__grid">
-        @for (session of recentSessions(); track session.id) {
-        <div class="recent-card" role="button" tabindex="0" (click)="openRecentSession(session)"
-          (keydown.enter)="openRecentSession(session)">
-          <div class="recent-card__top">
-            <span class="material-icons" aria-hidden="true">description</span>
-            <div class="recent-card__top-right">
-              @if (session.matchScore != null) {
-              <span class="recent-card__score" [class.recent-card__score--high]="session.matchScore >= 70">
-                {{ session.matchScore }}% fit
-              </span>
-              }
-              <button type="button" class="recent-card__delete" (click)="deleteRecentSession(session, $event)"
-                title="Delete analysis" aria-label="Delete analysis">
-                <span class="material-icons" aria-hidden="true">delete_outline</span>
-              </button>
-            </div>
-          </div>
-          <strong class="recent-card__title">{{ session.title }}</strong>
-          <span class="recent-card__meta">Open report →</span>
-        </div>
-        }
-      </div>
-    </section>
-    }
-
     @if (showSamplePreview()) {
     <section class="sandbox-container sandbox-container--compact" @fadeUp aria-labelledby="sandbox-title">
       <div class="sandbox-samples" role="group" aria-label="Choose a sample role">
@@ -336,10 +338,10 @@
           </div>
         </article>
         <article class="guest-pillar">
-          <span class="material-icons guest-pillar__icon" aria-hidden="true">auto_fix_high</span>
+          <span class="material-icons guest-pillar__icon" aria-hidden="true">calendar_month</span>
           <div>
-            <h3>Resume Builder &amp; Tailor</h3>
-            <p>Rewrite impact bullets for a target JD, draft cover letters, and export crisp ATS-safe PDF/DOCX resumes.</p>
+            <h3>4-Week Daily Prep Plan</h3>
+            <p>Follow 20 structured 1-hour daily lessons with plain-English walkthroughs, annotated code, and 10-question mastery quizzes.</p>
           </div>
         </article>
       </div>

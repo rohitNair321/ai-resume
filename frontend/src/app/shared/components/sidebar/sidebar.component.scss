@@ -587,7 +587,7 @@
   width: 32px;
   height: 32px;
   border-radius: 50%;
-  background: linear-gradient(135deg, var(--brand-6, #16a34a), color-mix(in srgb, var(--brand-6, #16a34a) 60%, #7c3aed));
+  background: linear-gradient(135deg, var(--primary), var(--accent));
   color: #fff;
   display: flex;
   align-items: center;
@@ -708,13 +708,12 @@
   background: var(--border, rgba(0,0,0,0.08));
   margin: 0.25rem 0.4rem;
 }
-/* Theme toggle + notification bell row (16.x) */
+/* Theme toggle row */
 .sidebar__footer-row {
   display: flex; align-items: center; gap: 0.25rem;
   .sidebar__link--footer { flex: 1; }
   &--collapsed { flex-direction: column; align-items: stretch; }
 }
-.sidebar__bell { flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center; }
 
 .sidebar__link:focus-visible,
 .sidebar__profile-trigger:focus-visible {

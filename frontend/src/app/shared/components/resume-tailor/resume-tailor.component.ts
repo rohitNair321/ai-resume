@@ -4,6 +4,7 @@ import {
 } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { HttpClient } from '@angular/common/http';
+import { finalize } from 'rxjs';
 import { inject } from '@angular/core';
 import { CommonApp } from 'src/app/core/services/common';
 import { AnalysisStateService } from 'src/app/core/services/analysis-state.service';
@@ -97,6 +98,7 @@ export class ResumeTailorComponent extends CommonApp implements OnChanges {
     this.isLoading.set(true);
     this.error.set(null);
     this.result.set(null);
+    const releaseLoader = this.loading.start('Tailoring your resume bullets to this job description…');
 
     const rid = this.resumeId;
     const jd = this.jobDescription;
@@ -105,16 +107,19 @@ export class ResumeTailorComponent extends CommonApp implements OnChanges {
       `${this.appService.api.resume}/tailor`,
       { resumeId: rid, jobDescription: jd },
       { withCredentials: true },
+    ).pipe(
+      finalize(() => {
+        this.isLoading.set(false);
+        releaseLoader();
+      }),
     ).subscribe({
       next: (res) => {
         const data: TailorResult = res.data ?? res;
         this.result.set(data);
         this.analysisState.setTailor(rid, jd, data);
-        this.isLoading.set(false);
       },
       error: (err) => {
         this.error.set(err?.error?.message ?? 'Tailoring failed. Please try again.');
-        this.isLoading.set(false);
       },
     });
   }
@@ -160,6 +165,7 @@ export class ResumeTailorComponent extends CommonApp implements OnChanges {
     const r = this.result();
     if (!r || loadingSig()) return;
     loadingSig.set(true);
+    const releaseLoader = this.loading.start(`Generating ${ext.toUpperCase()} resume download…`);
 
     const body: any = { resumeId: r.resumeId, candidateName: r.candidateName, sections: r.sections };
     if (includeTemplate) body.template = this.selectedTemplate();
@@ -168,6 +174,11 @@ export class ResumeTailorComponent extends CommonApp implements OnChanges {
       `${this.appService.api.resume}/${endpoint}`,
       body,
       { withCredentials: true, responseType: 'blob' },
+    ).pipe(
+      finalize(() => {
+        loadingSig.set(false);
+        releaseLoader();
+      }),
     ).subscribe({
       next: (blob) => {
         const url = URL.createObjectURL(blob as Blob);
@@ -176,11 +187,9 @@ export class ResumeTailorComponent extends CommonApp implements OnChanges {
         a.download = `tailored_resume_${r.candidateName.replace(/\s+/g, '_')}.${ext}`;
         a.click();
         URL.revokeObjectURL(url);
-        loadingSig.set(false);
       },
       error: () => {
         this.error.set('Export failed. Please try again.');
-        loadingSig.set(false);
       },
     });
   }

@@ -352,6 +352,24 @@
       }
     </nav>
 
+    <!-- Mobile compact 5-day selector pills (puts selected Day CTA immediately above the fold on phones) -->
+    <nav class="pp-mobile-days" aria-label="Select study day">
+      @for (day of currentWeekDays(); track day.day; let idx = $index) {
+      <button type="button" class="pp-mobile-day-pill"
+        [class.pp-mobile-day-pill--active]="selectedDayIndex() === idx"
+        [class.pp-mobile-day-pill--done]="isDayCompleted(activeWeek(), idx)"
+        [attr.aria-current]="selectedDayIndex() === idx ? 'true' : null"
+        [attr.aria-label]="'Day ' + day.day + ': ' + day.topic + (isDayCompleted(activeWeek(), idx) ? ' (Completed)' : '')"
+        [title]="day.topic"
+        (click)="selectDay(idx)">
+        @if (isDayCompleted(activeWeek(), idx)) {
+        <span class="material-icons" aria-hidden="true">check_circle</span>
+        }
+        <span>D{{ day.day }}</span>
+      </button>
+      }
+    </nav>
+
     <!-- 2-Column Split: Left (5 Daily Cards) | Right (Paginated Lesson Reader) -->
     <div class="pp-split">
 
@@ -568,7 +586,10 @@
           </button>
           }
         </div>
-        <span class="pp-pager-count">Page {{ currentPageIndex() + 1 }} of {{ lessonPages().length }}</span>
+        <span class="pp-pager-count">Page {{ currentPageIndex() + 1 }} / {{ lessonPages().length }}</span>
+        <div class="pp-mobile-progress" aria-hidden="true">
+          <div class="pp-mobile-progress__fill" [style.width.%]="lessonPages().length ? ((currentPageIndex() + 1) / lessonPages().length) * 100 : 0"></div>
+        </div>
       </div>
 
       @if (!reviewOnlyMode() && !isDayCompleted(activeWeek(), selectedDayIndex())) {
@@ -776,20 +797,29 @@
       </div>
       }
     </div>
+
+    @if (!allPagesVisited() && currentPageIndex() === lessonPages().length - 1) {
+    <p class="pp-mobile-unlock-notice" role="status">
+      <span class="material-icons" aria-hidden="true">info_outline</span>
+      Read all pages ({{ visitedPages().length }}/{{ lessonPages().length }}) to unlock the 10-Q Quiz.
+    </p>
+    }
   </div>
   }
 
   <div slot="footer" class="pp-drawer-footer">
     <div class="pp-drawer-footer__left">
-      <button type="button" class="pp-btn pp-btn--ghost" [disabled]="currentPageIndex() === 0" (click)="prevPage()">
-        <span class="material-icons" aria-hidden="true">arrow_back</span> Previous
+      <button type="button" class="pp-btn pp-btn--ghost pp-footer-nav-btn" [disabled]="currentPageIndex() === 0" (click)="prevPage()" aria-label="Previous page">
+        <span class="material-icons" aria-hidden="true">arrow_back</span>
+        <span class="pp-footer-prev-label">Previous</span>
       </button>
-      <button type="button" class="pp-btn pp-btn--ghost pp-btn--sm"
+      <button type="button" class="pp-btn pp-btn--ghost pp-btn--sm pp-footer-refresh-btn"
         [disabled]="isRegeneratingSheet()"
         (click)="regenerateCurrentLesson()"
+        aria-label="Refresh lesson"
         title="Regenerate this day's lesson & code snippets">
         <span class="material-icons" [class.pp-spin]="isRegeneratingSheet()" aria-hidden="true">refresh</span>
-        {{ isRegeneratingSheet() ? 'Refreshing…' : 'Refresh Lesson' }}
+        <span class="pp-footer-refresh-label">{{ isRegeneratingSheet() ? 'Refreshing…' : 'Refresh Lesson' }}</span>
       </button>
     </div>
 
@@ -799,15 +829,15 @@
       }
 
       @if (currentPageIndex() < lessonPages().length - 1) {
-      <button type="button" class="pp-btn pp-btn--primary" (click)="nextPage()">
-        Next Page <span class="material-icons" aria-hidden="true">arrow_forward</span>
+      <button type="button" class="pp-btn pp-btn--primary pp-footer-next-btn" (click)="nextPage()">
+        <span>Next</span> <span class="material-icons" aria-hidden="true">arrow_forward</span>
       </button>
       } @else {
-      <button type="button" class="pp-btn pp-btn--success-solid" [disabled]="!allPagesVisited()" (click)="openDayQuiz(false)">
+      <button type="button" class="pp-btn pp-btn--success-solid pp-footer-next-btn" [disabled]="!allPagesVisited()" (click)="openDayQuiz(false)">
         <span class="material-icons" aria-hidden="true">quiz</span>
         {{ isDayCompleted(activeWeek(), selectedDayIndex())
-          ? 'Retake 10-Q Day Quiz'
-          : 'Complete Module & Start 10-Q Quiz' }}
+          ? 'Retake 10-Q Quiz'
+          : 'Start 10-Q Quiz' }}
       </button>
       }
     </div>
