@@ -189,13 +189,16 @@ export class CommonApp {
       });
   }
 
+  /** Safely decodes HTML entities up to 3 passes, stopping immediately once stable (prevents infinite loops on literal '&'). */
   decodeHtml(html: string): string {
-    const txt = document.createElement("textarea");
-    txt.innerHTML = html;
-    let decoded = txt.value;
-    while (decoded.includes('&')) {
-      txt.innerHTML = decoded;
-      decoded = txt.value;
+    if (!html || !html.includes('&')) return html;
+    const decoder = document.createElement('textarea');
+    let decoded = html;
+    for (let pass = 0; pass < 3; pass++) {
+      decoder.innerHTML = decoded;
+      const next = decoder.value;
+      if (next === decoded) break;
+      decoded = next;
     }
     return decoded;
   }

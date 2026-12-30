@@ -22,6 +22,48 @@
     </div>
 
     <div class="mi-setup__body">
+      <!-- Recent Mock & Coding Attempts History (surfaced at top so returning mobile users see past attempts immediately) -->
+      @if (recentAttempts().length > 0) {
+      <section class="mi-history mi-history--top">
+        <div class="mi-history__head">
+          <h2 class="mi-setup__section-title">Recent mock &amp; coding attempts ({{ recentAttempts().length }})</h2>
+          @if (recentAttempts().length > 2) {
+          <button type="button" class="mi-history__toggle" (click)="showAllAttempts.set(!showAllAttempts())">
+            {{ showAllAttempts() ? 'Show less' : 'Show all (' + recentAttempts().length + ')' }}
+          </button>
+          }
+        </div>
+        <div class="mi-history-list">
+          @for (att of visibleAttempts(); track att.id) {
+          <div class="mi-history-row">
+            <div class="mi-history-row__info">
+              <span class="mi-history-mode">{{ att.mode }}</span>
+              <span class="mi-history-score" [class]="scoreClass(att.avgScore)">
+                {{ att.status === 'completed' ? (att.avgScore * 10 | number:'1.0-0') + '%' : 'In progress' }}
+              </span>
+              <span class="mi-history-meta">{{ att.completedCount }} answered · {{ att.createdAt | date:'mediumDate' }}</span>
+            </div>
+            <div class="mi-history-row__actions">
+              <button type="button" class="mi-btn mi-btn--ghost mi-btn--sm"
+                [disabled]="deletingAttemptId() === att.id || isLoading()"
+                (click)="openAttempt(att)">
+                <span class="material-icons">{{ att.status === 'completed' ? 'analytics' : 'play_arrow' }}</span>
+                {{ att.status === 'completed' ? 'View Scorecard' : 'Resume' }}
+              </button>
+              <button type="button" class="mi-history-delete"
+                [disabled]="deletingAttemptId() === att.id"
+                (click)="deleteAttempt(att, $event)"
+                title="Delete attempt"
+                aria-label="Delete attempt">
+                <span class="material-icons">{{ deletingAttemptId() === att.id ? 'hourglass_empty' : 'delete_outline' }}</span>
+              </button>
+            </div>
+          </div>
+          }
+        </div>
+      </section>
+      }
+
       <!-- Practice source: Saved Resume OR Role / Topic (Milestone A.4) -->
       <section class="mi-setup__section">
         <div class="mi-source-head">
@@ -55,10 +97,13 @@
               [searchable]="savedResumes().length > 4"
               [sound]="false">
             </mi-select>
-            @if (selectedResume()?.skills?.length) {
+            @if (compactResumeSkills().length) {
             <div class="mi-resume-skills">
-              @for (s of selectedResume()!.skills.slice(0, 6); track s) {
+              @for (s of compactResumeSkills(); track $index) {
               <span class="mi-skill-pill">{{ s }}</span>
+              }
+              @if (extraResumeSkillCount() > 0) {
+              <span class="mi-skill-pill mi-skill-pill--more">+{{ extraResumeSkillCount() }} more</span>
               }
             </div>
             }
@@ -154,8 +199,8 @@
         </div>
       </section>
 
-      <!-- Voice mode (Phase 14.1) -->
-      @if (voice.ttsSupported || voice.asrSupported) {
+      <!-- Voice mode (Phase 14.1 — desktop browsers with reliable Web Speech API) -->
+      @if (!isTouchDevice && (voice.ttsSupported || voice.asrSupported)) {
       <section class="mi-setup__section">
         <h2 class="mi-setup__section-title">Voice interview</h2>
         <button class="mi-voice-toggle" [class.mi-voice-toggle--on]="voiceMode()"
@@ -168,6 +213,13 @@
           <span class="mi-voice-switch" [class.mi-voice-switch--on]="voiceMode()"></span>
         </button>
       </section>
+      }
+
+      @if (isTouchDevice && selectedMode() !== 'coding') {
+      <p class="mi-mobile-voice-tip">
+        <span class="material-icons" aria-hidden="true">keyboard_voice</span>
+        Tip: Tap your phone keyboard's mic button for accurate voice dictation into the answer box.
+      </p>
       }
 
       @if (error() || voice.error()) {
@@ -183,46 +235,6 @@
           <span class="material-icons">play_circle</span> {{ selectedMode() === 'coding' ? 'Start Coding Arena' : 'Start Session' }}
         }
       </button>
-
-      <!-- Recent Mock & Coding Attempts History -->
-      @if (recentAttempts().length > 0) {
-      <section class="mi-history">
-        <div class="mi-history__head">
-          <h2 class="mi-setup__section-title">Recent mock &amp; coding attempts ({{ recentAttempts().length }})</h2>
-          @if (recentAttempts().length > 5) {
-          <button type="button" class="mi-history__toggle" (click)="showAllAttempts.set(!showAllAttempts())">
-            {{ showAllAttempts() ? 'Show less' : 'Show all (' + recentAttempts().length + ')' }}
-          </button>
-          }
-        </div>
-        <div class="mi-history-list">
-          @for (att of visibleAttempts(); track att.id) {
-          <div class="mi-history-row">
-            <div class="mi-history-row__info">
-              <span class="mi-history-mode">{{ att.mode }}</span>
-              <span class="mi-history-score" [class]="scoreClass(att.avgScore)">
-                {{ att.status === 'completed' ? (att.avgScore * 10 | number:'1.0-0') + '%' : 'In progress' }}
-              </span>
-              <span class="mi-history-meta">{{ att.completedCount }} answered · {{ att.createdAt | date:'mediumDate' }}</span>
-            </div>
-            <div class="mi-history-row__actions">
-              <button type="button" class="mi-btn mi-btn--ghost mi-btn--sm" (click)="openAttempt(att)">
-                <span class="material-icons">{{ att.status === 'completed' ? 'analytics' : 'play_arrow' }}</span>
-                {{ att.status === 'completed' ? 'View Scorecard' : 'Resume' }}
-              </button>
-              <button type="button" class="mi-history-delete"
-                [disabled]="deletingAttemptId() === att.id"
-                (click)="deleteAttempt(att, $event)"
-                title="Delete attempt"
-                aria-label="Delete attempt">
-                <span class="material-icons">{{ deletingAttemptId() === att.id ? 'hourglass_empty' : 'delete_outline' }}</span>
-              </button>
-            </div>
-          </div>
-          }
-        </div>
-      </section>
-      }
     </div>
   </div>
   }
@@ -367,6 +379,13 @@
       </div>
       }
 
+      @if (isTouchDevice && !isCodingQuestion()) {
+      <p class="mi-mobile-voice-tip">
+        <span class="material-icons" aria-hidden="true">keyboard_voice</span>
+        Tip: Tap your phone keyboard's mic button for accurate voice dictation into the answer box.
+      </p>
+      }
+
       @if (error() || voice.error()) {
       <div class="mi-error" @fadeIn>
         <span class="material-icons">error_outline</span>{{ error() || voice.error() }}
@@ -389,7 +408,7 @@
         </button>
         }
 
-        @if (voice.asrSupported) {
+        @if (voice.asrSupported && !isTouchDevice && !isCodingQuestion()) {
         <button class="mi-btn mi-btn--voice"
           [class.mi-btn--recording]="voice.listening()"
           [disabled]="isSubmitting()"
@@ -729,11 +748,13 @@
           </div>
         </div>
 
-        <div class="mi-sc-nav">
+        <div class="mi-sc-nav" role="tablist" aria-label="Questions in this session">
           @for (rec of scorecardItems(); track rec.questionIndex; let idx = $index) {
-          <button type="button" class="mi-sc-nav-btn"
+          <button type="button" role="tab" class="mi-sc-nav-btn"
             [class.mi-sc-nav-btn--active]="selectedScorecardIndex() === idx"
-            (click)="selectedScorecardIndex.set(idx)">
+            [attr.aria-selected]="selectedScorecardIndex() === idx"
+            [attr.aria-label]="'Question ' + (idx + 1) + ': ' + (rec.skipped ? 'Skipped' : (rec.score + ' out of 10')) + (rec.question ? ' — ' + rec.question : '')"
+            (click)="selectScorecardQuestion(idx)">
             <span class="mi-sc-nav-num">Q{{ idx + 1 }}</span>
             <span class="mi-sc-nav-q">{{ rec.question }}</span>
             <span class="mi-sc-nav-score" [class]="scoreClass(rec.score)">

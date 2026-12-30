@@ -28,7 +28,6 @@ import { SidebarService, SubNavKey, SubNavItem } from 'src/app/core/services/sid
 import { Subscription } from 'rxjs';
 import { miAlert } from '@mimas-ui/angular';
 import { FeatureFlagsService } from 'src/app/core/services/feature-flags.service';
-import { NotificationBellComponent } from '../notification-bell/notification-bell.component';
 
 const MOBILE_BREAKPOINT = 900;
 
@@ -40,7 +39,6 @@ const MOBILE_BREAKPOINT = 900;
     FormsModule,
     ReactiveFormsModule,
     RouterModule,
-    NotificationBellComponent,
   ],
   templateUrl: './sidebar.component.html',
   styleUrls: ['./sidebar.component.scss'],
@@ -109,7 +107,6 @@ export class SidebarComponent extends CommonApp implements OnInit, OnDestroy {
 
   // Computed signals
   profileData = computed(() => this.appService.profile());
-  notifications = computed(() => this.appService.notifications());
   chatSessions = computed(() => this.chatService.chatSessions());
   isAuthenticated = computed(() => this.authService.role() === 'USER');
 

@@ -11,7 +11,7 @@ import {
 } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, RouterModule } from '@angular/router';
-import { Subscription } from 'rxjs';
+import { Subscription, finalize } from 'rxjs';
 import { trigger, transition, style, animate } from '@angular/animations';
 import { CommonApp } from 'src/app/core/services/common';
 import { ActiveAnalysisPayload, AnalysisStateService } from 'src/app/core/services/analysis-state.service';
@@ -342,12 +342,17 @@ export class AnalysisReportComponent extends CommonApp implements OnInit, OnDest
 
     this.isGeneratingQuestions.set(true);
     this.generateQuestionsError.set(null);
+    const releaseLoader = this.loading.start('Generating resume-grounded assessment questions…');
 
-    this.aiChatService.generateQuestions(fallbackSkills, resumeId).subscribe({
+    this.aiChatService.generateQuestions(fallbackSkills, resumeId).pipe(
+      finalize(() => {
+        this.isGeneratingQuestions.set(false);
+        releaseLoader();
+      }),
+    ).subscribe({
       next: (response) => {
         const rawList = response?.data?.questions ?? [];
         const normalized = this._normalizeQuestions(rawList);
-        this.isGeneratingQuestions.set(false);
 
         if (normalized.length === 0) {
           this.generateQuestionsError.set('AI returned no questions right now. Please try again in a moment.');
@@ -371,7 +376,6 @@ export class AnalysisReportComponent extends CommonApp implements OnInit, OnDest
         );
       },
       error: (err) => {
-        this.isGeneratingQuestions.set(false);
         this.generateQuestionsError.set(
           err?.error?.message || 'Could not generate assessment questions right now. Please try again shortly.',
         );
@@ -412,12 +416,18 @@ export class AnalysisReportComponent extends CommonApp implements OnInit, OnDest
 
     this.isMatchingJd.set(true);
     this.matchJdError.set(null);
+    const releaseLoader = this.loading.start('Scoring resume against job description…');
 
     this.aiChatService.matchExistingResumeToJd({
       resumeId: rid,
       jobDescription: jd,
       chatSessionId: this.sessionId(),
-    }).subscribe({
+    }).pipe(
+      finalize(() => {
+        this.isMatchingJd.set(false);
+        releaseLoader();
+      }),
+    ).subscribe({
       next: (res) => {
         const match = res?.jobMatch ?? null;
         const gap = res?.gapAnalysis ?? null;
@@ -428,7 +438,6 @@ export class AnalysisReportComponent extends CommonApp implements OnInit, OnDest
         if (gap) this.gapAnalysis.set(gap);
         this.title.set(nextTitle);
         this.draftJd.set('');
-        this.isMatchingJd.set(false);
 
         // Keep sessionStorage & sidebar in sync so refresh preserves the newly matched JD.
         const current = this.analysisState.current();
@@ -457,7 +466,6 @@ export class AnalysisReportComponent extends CommonApp implements OnInit, OnDest
         this._scrollReportToTop();
       },
       error: (err) => {
-        this.isMatchingJd.set(false);
         this.matchJdError.set(err?.error?.message || 'Could not score against this job description. Please try again.');
       },
     });

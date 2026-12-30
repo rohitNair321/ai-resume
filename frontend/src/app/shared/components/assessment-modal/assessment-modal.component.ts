@@ -2,6 +2,7 @@ import { CommonModule } from '@angular/common';
 import {
   ChangeDetectionStrategy,
   Component,
+  ElementRef,
   EventEmitter,
   HostListener,
   Input,
@@ -48,6 +49,7 @@ export class AssessmentModalComponent implements OnChanges, OnDestroy {
   private readonly api = inject(ChatApiService);
   private readonly router = inject(Router);
   readonly featureFlags = inject(FeatureFlagsService);
+  private readonly hostRef = inject(ElementRef<HTMLElement>);
 
   @Input() visible = false;
   @Input() questions: InterviewQuestion[] = [];
@@ -139,7 +141,7 @@ export class AssessmentModalComponent implements OnChanges, OnDestroy {
     const total = this.totalRecordedAttempts();
     return this.visibleAttempts().map((attempt, idx) => ({
       id: attempt.id,
-      label: `Attempt #${Math.max(1, total - idx)}`,
+      label: `#${Math.max(1, total - idx)}`,
       badge: `${attempt.percentage}%`,
     }));
   });
@@ -337,6 +339,16 @@ export class AssessmentModalComponent implements OnChanges, OnDestroy {
   retakeFromScorecard(): void {
     if (!this.questions.length) return;
     this._startFreshAssessment();
+  }
+
+  /** Selects a review question while keeping the compact mobile pill bar and detail visible together. */
+  selectReviewQuestion(index: number): void {
+    this.selectedReviewIndex.set(index);
+    if (typeof window !== 'undefined' && window.innerWidth <= 820) {
+      requestAnimationFrame(() => {
+        this.hostRef.nativeElement.querySelector('.am-q-nav')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      });
+    }
   }
 
   /** Clear human-readable status pill replacing confusing 10/10 vs 7/10 numeric labels. */

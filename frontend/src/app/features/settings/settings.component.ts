@@ -6,8 +6,8 @@ import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
 import { BillingCardComponent } from 'src/app/shared/components/billing-card/billing-card.component';
-import { MiSelect, type MiSelectOption } from '@mimas-ui/angular';
 import { HttpClient } from '@angular/common/http';
+import { finalize } from 'rxjs';
 import { environment } from 'src/environments/environments';
 import { AuthService } from 'src/app/auth/services/auth.service';
 import { FeatureFlagsService } from 'src/app/core/services/feature-flags.service';
@@ -17,7 +17,7 @@ import { ThemeService } from 'src/app/core/theme/theme.service';
 @Component({
   selector: 'app-settings',
   standalone: true,
-  imports: [CommonModule, FormsModule, BillingCardComponent, MiSelect],
+  imports: [CommonModule, FormsModule, BillingCardComponent],
   templateUrl: './settings.component.html',
   styleUrls: ['./settings.component.css'],
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -102,17 +102,6 @@ export class SettingsComponent implements OnInit {
     return this.themeService.isDark() ? 'dark' : 'light';
   });
   private readonly _appearancePref = signal<'light' | 'dark' | 'system'>('light');
-  language = signal('en');
-  isSavingLang = signal(false);
-
-  readonly LANGUAGES: MiSelectOption[] = [
-    { value: 'en', label: 'English', description: 'Default' },
-    { value: 'hi', label: 'हिन्दी', description: 'Hindi' },
-    { value: 'ta', label: 'தமிழ்', description: 'Tamil' },
-    { value: 'te', label: 'తెలుగు', description: 'Telugu' },
-    { value: 'kn', label: 'ಕನ್ನಡ', description: 'Kannada' },
-    { value: 'mr', label: 'मराठी', description: 'Marathi' },
-  ];
 
   // ── Danger zone ─────────────────────────────────────────────────────────────
   showDeleteConfirm = signal(false);
@@ -141,7 +130,6 @@ export class SettingsComponent implements OnInit {
     this.memberSince.set(u?.createdAt
       ? new Date(u.createdAt).toLocaleDateString('en-US', { month: 'long', year: 'numeric' })
       : '');
-    this.language.set(u?.language ?? 'en');
     // Initialize Appearance indicator from live ThemeService state without overriding user's sidebar choice
     this._appearancePref.set(this.themeService.isDark() ? 'dark' : 'light');
   }
@@ -152,19 +140,15 @@ export class SettingsComponent implements OnInit {
     if (this.isSavingName()) return;
     this.isSavingName.set(true);
     this.nameSuccess.set(false);
-    this.loadingService.show('Saving your name…');
-    this.http.patch(`${this.apiBase}/me`, { displayName: this.displayName() }, { withCredentials: true }).subscribe({
+    this.http.patch(`${this.apiBase}/me`, { displayName: this.displayName() }, { withCredentials: true }).pipe(
+      finalize(() => this.isSavingName.set(false)),
+    ).subscribe({
       next: () => {
-        this.isSavingName.set(false);
-        this.loadingService.hide();
         this.nameSuccess.set(true);
         setTimeout(() => this.nameSuccess.set(false), 2500);
         this.authService.user.update((u: any) => u ? { ...u, displayName: this.displayName() } : u);
       },
-      error: () => {
-        this.isSavingName.set(false);
-        this.loadingService.hide();
-      },
+      error: () => { /* handled by interceptor */ },
     });
   }
 
@@ -173,18 +157,15 @@ export class SettingsComponent implements OnInit {
     this.isSavingUser.set(true);
     this.userError.set('');
     this.userSuccess.set(false);
-    this.loadingService.show('Saving username…');
-    this.http.patch(`${this.apiBase}/me`, { username: this.username() }, { withCredentials: true }).subscribe({
+    this.http.patch(`${this.apiBase}/me`, { username: this.username() }, { withCredentials: true }).pipe(
+      finalize(() => this.isSavingUser.set(false)),
+    ).subscribe({
       next: () => {
-        this.isSavingUser.set(false);
-        this.loadingService.hide();
         this.userSuccess.set(true);
         setTimeout(() => this.userSuccess.set(false), 2500);
         this.authService.user.update((u: any) => u ? { ...u, username: this.username() } : u);
       },
       error: (err) => {
-        this.isSavingUser.set(false);
-        this.loadingService.hide();
         this.userError.set(err?.error?.message ?? 'Username already taken');
       },
     });
@@ -197,12 +178,11 @@ export class SettingsComponent implements OnInit {
     this.pwChanging.set(true);
     this.pwChangeError.set('');
     this.pwChangeSuccess.set(false);
-    this.loadingService.show('Updating your password…');
 
-    this.authService.changePassword(this.currentPassword(), this.newPassword()).subscribe({
+    this.authService.changePassword(this.currentPassword(), this.newPassword()).pipe(
+      finalize(() => this.pwChanging.set(false)),
+    ).subscribe({
       next: () => {
-        this.pwChanging.set(false);
-        this.loadingService.hide();
         this.pwChangeSuccess.set(true);
         // Clear all password fields on success
         this.currentPassword.set('');
@@ -211,27 +191,7 @@ export class SettingsComponent implements OnInit {
         setTimeout(() => this.pwChangeSuccess.set(false), 4000);
       },
       error: (err: any) => {
-        this.pwChanging.set(false);
-        this.loadingService.hide();
         this.pwChangeError.set(err?.error?.message ?? 'Failed to change password. Please try again.');
-      },
-    });
-  }
-
-  // ── Appearance actions ────────────────────────────────────────────────────────
-
-  saveLanguage(): void {
-    this.isSavingLang.set(true);
-    this.loadingService.show('Saving language preference…');
-    this.http.patch(`${this.apiBase}/me`, { language: this.language() }, { withCredentials: true }).subscribe({
-      next: () => {
-        this.isSavingLang.set(false);
-        this.loadingService.hide();
-        this.authService.user.update((u: any) => u ? { ...u, language: this.language() } : u);
-      },
-      error: () => {
-        this.isSavingLang.set(false);
-        this.loadingService.hide();
       },
     });
   }
@@ -241,7 +201,13 @@ export class SettingsComponent implements OnInit {
   downloadData(): void {
     if (this.isExporting()) return;
     this.isExporting.set(true);
-    this.http.get(`${this.apiBase}/export`, { withCredentials: true, responseType: 'blob' }).subscribe({
+    const releaseLoader = this.loadingService.start('Preparing your data export…');
+    this.http.get(`${this.apiBase}/export`, { withCredentials: true, responseType: 'blob' }).pipe(
+      finalize(() => {
+        this.isExporting.set(false);
+        releaseLoader();
+      }),
+    ).subscribe({
       next: (blob) => {
         const url = URL.createObjectURL(blob as Blob);
         const a = document.createElement('a');
@@ -249,9 +215,8 @@ export class SettingsComponent implements OnInit {
         a.download = `prepai-my-data-${new Date().toISOString().slice(0, 10)}.json`;
         a.click();
         URL.revokeObjectURL(url);
-        this.isExporting.set(false);
       },
-      error: () => { this.isExporting.set(false); alert('Export failed. Please try again.'); },
+      error: () => { /* handled by interceptor */ },
     });
   }
 
@@ -259,16 +224,14 @@ export class SettingsComponent implements OnInit {
 
   deleteAccount(): void {
     if (this.deleteConfirmText() !== 'DELETE') return;
-    this.loadingService.show('Deleting your account…');
-    this.http.delete(`${this.apiBase}/me`, { withCredentials: true }).subscribe({
+    const releaseLoader = this.loadingService.start('Deleting your account…');
+    this.http.delete(`${this.apiBase}/me`, { withCredentials: true }).pipe(
+      finalize(releaseLoader),
+    ).subscribe({
       next: () => {
-        this.loadingService.hide();
         this.authService.logout();
       },
-      error: () => {
-        this.loadingService.hide();
-        alert('Failed to delete account. Please try again.');
-      },
+      error: () => { /* handled by interceptor */ },
     });
   }
 

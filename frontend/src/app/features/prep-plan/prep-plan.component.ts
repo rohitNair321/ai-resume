@@ -11,6 +11,7 @@ import {
 } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, RouterModule } from '@angular/router';
+import { finalize } from 'rxjs';
 import { trigger, transition, style, animate } from '@angular/animations';
 import { MiDialog, MiSelect, miAlert, type MiSelectOption } from '@mimas-ui/angular';
 import { CommonApp } from 'src/app/core/services/common';
@@ -750,24 +751,17 @@ export class PrepPlanComponent extends CommonApp implements OnInit, OnDestroy {
     });
   }
 
-  /** Restores an unfinished mid-session day right to the saved page and remaining timer, resuming smoothly. */
+  /**
+   * Restores an unfinished mid-session day back onto its Plan + Week + Day card
+   * without force-popping the centered Study Reader dialog on route entry.
+   * The Day card surfaces a 1-click "Resume Session (Page N · MM:SS left)" button.
+   */
   private _restoreIntoPlan(plan: PrepPlanDetail, saved: PersistedDayProgress): void {
     this.activePlan.set(plan);
     this.activeWeek.set(saved.week);
     this.selectedDayIndex.set(saved.dayIndex);
+    this._resetLessonView();
     this.viewMode.set('plan');
-
-    const weekArr = saved.week === 1 ? plan.week1 : saved.week === 2 ? plan.week2 : saved.week === 3 ? plan.week3 : plan.week4;
-    const day = weekArr?.[saved.dayIndex];
-    if (day?.studyGuide && !this.isWeekLocked(saved.week) && !this.isDayCompleted(saved.week, saved.dayIndex)) {
-      this.sessionStarted.set(true);
-      this.reviewOnlyMode.set(false);
-      const maxPage = Math.max(0, this.lessonPages().length - 1);
-      this.currentPageIndex.set(Math.min(saved.currentPageIndex, maxPage));
-      this.visitedPages.set(saved.visitedPages?.length ? saved.visitedPages : [0]);
-      this.elapsedSeconds.set(saved.elapsedSeconds || 0);
-      this._resumeTimerFromElapsed();
-    }
   }
 
   // ── Dashboard & Navigation ──────────────────────────────────────────────────
@@ -869,6 +863,7 @@ export class PrepPlanComponent extends CommonApp implements OnInit, OnDestroy {
     if (!this.canGenerate()) return;
     this.isGenerating.set(true);
     this.error.set(null);
+    const releaseLoader = this.loading.start('Designing your personalized 4-week study plan…');
 
     const payload = this.sourceMode() === 'resume'
       ? {
@@ -885,14 +880,17 @@ export class PrepPlanComponent extends CommonApp implements OnInit, OnDestroy {
           previewOnly: true,
         };
 
-    this.aiChatService.generatePrepPlan(payload).subscribe({
+    this.aiChatService.generatePrepPlan(payload).pipe(
+      finalize(() => {
+        this.isGenerating.set(false);
+        releaseLoader();
+      }),
+    ).subscribe({
       next: (draft) => {
         this.draftPlan.set(draft);
         this.viewMode.set('review');
-        this.isGenerating.set(false);
       },
       error: (err) => {
-        this.isGenerating.set(false);
         this.error.set(err?.error?.message || 'Could not generate your prep plan draft. Please try again.');
       },
     });
@@ -1089,15 +1087,19 @@ export class PrepPlanComponent extends CommonApp implements OnInit, OnDestroy {
 
     this.isLoadingSheet.set(true);
     this.sheetError.set(null);
+    const releaseLoader = this.loading.start('Preparing your 60-minute study session & code walkthrough…');
 
-    this.aiChatService.getPrepPlanStudySheet(plan.id, week, idx).subscribe({
+    this.aiChatService.getPrepPlanStudySheet(plan.id, week, idx).pipe(
+      finalize(() => {
+        this.isLoadingSheet.set(false);
+        releaseLoader();
+      }),
+    ).subscribe({
       next: ({ studyGuide }) => {
         this._attachStudyGuideLocally(week, idx, studyGuide);
-        this.isLoadingSheet.set(false);
         this._enterLessonReader(reviewMode, freshTimer);
       },
       error: (err) => {
-        this.isLoadingSheet.set(false);
         this.sheetError.set(err?.error?.message || 'Could not prepare this study session. Please try again.');
       },
     });
@@ -1166,11 +1168,16 @@ export class PrepPlanComponent extends CommonApp implements OnInit, OnDestroy {
 
     this.isRegeneratingSheet.set(true);
     this.sheetError.set(null);
+    const releaseLoader = this.loading.start('Refreshing lesson with stack-matched examples…');
 
-    this.aiChatService.getPrepPlanStudySheet(plan.id, week, idx, true).subscribe({
+    this.aiChatService.getPrepPlanStudySheet(plan.id, week, idx, true).pipe(
+      finalize(() => {
+        this.isRegeneratingSheet.set(false);
+        releaseLoader();
+      }),
+    ).subscribe({
       next: ({ studyGuide }) => {
         this._attachStudyGuideLocally(week, idx, studyGuide);
-        this.isRegeneratingSheet.set(false);
         // Guard against async day/plan switching while the regeneration request was in-flight
         const stillViewingSameDay =
           this.activePlan()?.id === plan.id &&
@@ -1192,7 +1199,6 @@ export class PrepPlanComponent extends CommonApp implements OnInit, OnDestroy {
         this.alertService.showAlert('Lesson refreshed with updated stack-matched examples.', 'success');
       },
       error: (err) => {
-        this.isRegeneratingSheet.set(false);
         const msg = err?.error?.message || 'Could not refresh this lesson right now. Please try again.';
         this.sheetError.set(msg);
         // Avoid duplicate toast when authInterceptor already surfaced an HTTP 4xx/5xx notification
@@ -1207,6 +1213,7 @@ export class PrepPlanComponent extends CommonApp implements OnInit, OnDestroy {
   closeStudyReader(): void {
     if (!this.sessionStarted()) return;
     this._persistDayProgress(false);
+    this._clearLastActivePointer();
     this._stopTimer();
     this.timerPaused.set(true);
     this.sessionStarted.set(false);
@@ -1295,10 +1302,15 @@ export class PrepPlanComponent extends CommonApp implements OnInit, OnDestroy {
 
     // Dedicated cached 10-question quiz call on first launch
     this.isLoadingQuiz.set(true);
-    this.aiChatService.getPrepPlanDayQuiz(plan.id, week, idx).subscribe({
+    const releaseLoader = this.loading.start('Building your 10-question day assessment…');
+    this.aiChatService.getPrepPlanDayQuiz(plan.id, week, idx).pipe(
+      finalize(() => {
+        this.isLoadingQuiz.set(false);
+        releaseLoader();
+      }),
+    ).subscribe({
       next: ({ quiz, quizDurationSeconds, quizAttempts }) => {
         this._patchStudyGuideQuizLocally(week, idx, quiz, quizDurationSeconds, quizAttempts);
-        this.isLoadingQuiz.set(false);
         if (viewHistoryFirst && (quizAttempts?.length ?? 0) > 0) {
           this.viewQuizAttemptTab(0);
         } else {
@@ -1306,7 +1318,6 @@ export class PrepPlanComponent extends CommonApp implements OnInit, OnDestroy {
         }
       },
       error: (err) => {
-        this.isLoadingQuiz.set(false);
         this.quizError.set(err?.error?.message || 'Could not prepare the 10-question assessment. Please try again.');
       },
     });

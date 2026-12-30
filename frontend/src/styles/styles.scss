@@ -149,11 +149,14 @@
   --mi-z-toast: 2200;
 }
 
-/* ── Dark mode — Obsidian Emerald (soft anti-glare surfaces & pine-emerald accents) ── */
+/* ── Dark mode — Obsidian Emerald (soft anti-glare surfaces & pine-emerald accents) ──
+   Match both html.dark and body.dark so @mimas-ui/tokens' bare `.dark` selector inside
+   @layer mi-tokens can never re-declare default Cosmic Purple on <body class="dark">. */
 [data-theme*="dark"],
 [data-mode="dark"],
 [data-mi-mode="dark"],
-html.dark {
+html.dark,
+body.dark {
   --brand-6:      #10b981;
   --primary:      #10b981;
   --accent:       #34d399;

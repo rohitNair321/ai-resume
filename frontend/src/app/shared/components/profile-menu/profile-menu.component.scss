@@ -50,11 +50,7 @@
   width: 30px;
   height: 30px;
   border-radius: 50%;
-  background: linear-gradient(
-    135deg,
-    var(--brand-6, #16a34a),
-    color-mix(in srgb, var(--brand-6, #16a34a) 60%, #7c3aed)
-  );
+  background: linear-gradient(135deg, var(--primary), var(--accent));
   color: #fff;
   display: flex;
   align-items: center;

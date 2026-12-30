@@ -266,7 +266,72 @@ async function attachApiMocks(page, authenticated) {
     if (url.includes('/career/roadmap/')) return json({ data: MOCK_PLAN });
     if (url.includes('/career/prep-plan/') && url.includes('/study-sheet')) return json({ data: { cached: true, studyGuide: MOCK_STUDY_GUIDE } });
     if (url.includes('/interview/assessments')) return json({ data: [] });
-    if (url.includes('/interview/sessions')) return json({ data: [] });
+    if (url.includes('/interview/session/mock-int-1')) {
+      return json({
+        data: {
+          id: 'mock-int-1',
+          mode: 'technical',
+          status: 'completed',
+          avgScore: 7.5,
+          questions: [
+            {
+              id: 1,
+              category: 'Architecture',
+              difficulty: 'medium',
+              question: 'How would you prevent captive dependency leaks between Singleton and Scoped services in ASP.NET Core 8 under high concurrent API traffic?',
+              expectedKeyPoints: ['IServiceScopeFactory', 'ValidateScopes', 'Scoped DbContext lifetime'],
+            },
+            {
+              id: 2,
+              category: 'Angular',
+              difficulty: 'hard',
+              question: 'Explain how Angular Signals with OnPush change detection avoid unnecessary component subtree checks compared to Zone.js.',
+              expectedKeyPoints: ['Fine-grained reactivity', 'computed memoization', 'Local dirty marking'],
+            },
+          ],
+          answers: [
+            {
+              questionIndex: 0,
+              question: 'How would you prevent captive dependency leaks between Singleton and Scoped services in ASP.NET Core 8 under high concurrent API traffic?',
+              answer: 'Inject IServiceScopeFactory into the singleton service and create a short-lived scope per unit of work so EF Core DbContext is disposed cleanly.',
+              score: 8,
+              feedback: 'Clear architectural answer demonstrating proper lifetime scoping and DbContext disposal without retaining stale references across HTTP requests.',
+              coveredKeyPoints: ['IServiceScopeFactory', 'Scoped DbContext lifetime'],
+              missedKeyPoints: ['Enable ValidateScopes in Program.cs during development'],
+              improvements: ['Mention ValidateOnBuild alongside ValidateScopes for startup safety.'],
+              improvedAnswer: 'Inject IServiceScopeFactory, resolve scoped dependencies inside a using var scope block, and enable ValidateScopes + ValidateOnBuild.',
+              skipped: false,
+            },
+            {
+              questionIndex: 1,
+              question: 'Explain how Angular Signals with OnPush change detection avoid unnecessary component subtree checks compared to Zone.js.',
+              answer: 'Signals track exact template readers and notify only affected views.',
+              score: 7,
+              feedback: 'Good core intuition; elaborate on computed memoization and avoiding deep dirty-tree walks.',
+              coveredKeyPoints: ['Fine-grained reactivity'],
+              missedKeyPoints: ['computed memoization', 'Local dirty marking'],
+              improvements: ['Contrast Zone.js top-down tree checking with Signal consumer graphs.'],
+              improvedAnswer: 'Signals record reactive dependencies at read time, memoize computed values lazily, and mark only consuming OnPush views dirty.',
+              skipped: false,
+            },
+          ],
+        },
+      });
+    }
+    if (url.includes('/interview/sessions')) {
+      return json({
+        data: [
+          {
+            id: 'mock-int-1',
+            mode: 'technical',
+            avgScore: 7.5,
+            completedCount: 2,
+            status: 'completed',
+            createdAt: '2026-12-27T12:00:00Z',
+          },
+        ],
+      });
+    }
     if (url.includes('/resume/ats-score')) {
       return json({
         data: {
@@ -312,7 +377,8 @@ const ROUTES = [
   { label: 'Analysis Report (Retry Assessment CTA)', hash: '#/analysis/mock-session-1', auth: true },
   { label: 'Prep Plan + Mimas Centered Dialog', hash: '#/prep-plan?planId=plan-1&week=1&day=1', auth: true, openDrawer: true, expectMiDialogOpen: true },
   { label: 'Mock & Coding + Mimas Select', hash: '#/interview', auth: true, expectMiSelect: true },
-  { label: 'Settings + Mimas Select', hash: '#/settings', auth: true, expectMiSelect: true },
+  { label: 'Mock Interview Split Scorecard', hash: '#/interview', auth: true, openMockScorecard: true },
+  { label: 'Settings (Clean Profile & Theme)', hash: '#/settings', auth: true },
 ];
 
 async function runAudit() {
@@ -353,7 +419,7 @@ async function runAudit() {
           await page.goto(`${baseUrl}/${routeSpec.hash}`, { waitUntil: 'domcontentloaded', timeout: 20000 });
           await page.waitForTimeout(900);
 
-          // If testing Prep Plan Focus Study Reader, open the Mimas UI <mi-drawer> and inspect it too!
+          // If testing Prep Plan Focus Study Reader, open the Mimas UI <mi-dialog> and inspect it too!
           if (routeSpec.openDrawer) {
             const openBtn = page.locator('button:has-text("Open Focus Study Reader"), button:has-text("Generate & Open 60-Min Session"), button:has-text("Start 60-Min Session"), button:has-text("Resume Page"), button:has-text("Review Lesson Notes")').first();
             if (await openBtn.count()) {
@@ -362,11 +428,30 @@ async function runAudit() {
             }
           }
 
+          // If testing stateful Mock Interview Split Scorecard, click "View Scorecard" on the mocked past attempt!
+          if (routeSpec.openMockScorecard) {
+            const viewBtn = page.locator('button:has-text("View Scorecard")').first();
+            if (await viewBtn.count()) {
+              await viewBtn.click();
+              await page.waitForTimeout(550);
+            }
+          }
+
           const metrics = await page.evaluate(() => {
             const docEl = document.documentElement;
             const overflowPx = Math.round(docEl.scrollWidth - window.innerWidth);
+            const contentBody = document.querySelector('.content-body');
+            const innerClipPx = contentBody
+              ? Math.round(contentBody.scrollWidth - contentBody.clientWidth)
+              : 0;
             const miMode = docEl.getAttribute('data-mi-mode');
             const bgToken = getComputedStyle(docEl).getPropertyValue('--background').trim().toLowerCase();
+            const bodyMiPrimary = getComputedStyle(document.body).getPropertyValue('--mi-primary').trim().toLowerCase();
+            const hasNotificationBell = !!document.querySelector('app-notification-bell');
+            const scorecardEl = document.querySelector('.mi-scorecard');
+            const scorecardRightClipPx = scorecardEl
+              ? Math.round(scorecardEl.getBoundingClientRect().right - window.innerWidth)
+              : 0;
 
             // Detect visible blank/unlabeled buttons (catches Screenshot 2 ghost button class of bugs)
             const blankButtons = [];
@@ -416,8 +501,13 @@ async function runAudit() {
             );
             return {
               overflowPx,
+              innerClipPx,
               miMode,
               bgToken,
+              bodyMiPrimary,
+              hasNotificationBell,
+              scorecardRightClipPx,
+              hasScorecard: !!scorecardEl,
               blankButtons,
               smallMobileInputs,
               hasMiSelect: !!document.querySelector('mi-select'),
@@ -430,13 +520,18 @@ async function runAudit() {
           if (pageErrors.length) findings.push(`${tag} PAGE_ERROR: ${pageErrors.join(' ; ')}`);
           if (consoleErrors.length) findings.push(`${tag} CONSOLE_ERROR: ${consoleErrors.join(' ; ')}`);
           if (metrics.overflowPx > 1) findings.push(`${tag} HORIZONTAL_OVERFLOW: +${metrics.overflowPx}px`);
+          if (metrics.innerClipPx > 2) findings.push(`${tag} CONTENT_BODY_INNER_CLIP: +${metrics.innerClipPx}px`);
           if (metrics.blankButtons.length) findings.push(`${tag} BLANK_BUTTONS: ${JSON.stringify(metrics.blankButtons)}`);
           if (metrics.miMode !== theme) findings.push(`${tag} THEME_SYNC_MISMATCH: expected data-mi-mode="${theme}", got "${metrics.miMode}"`);
           if (theme === 'dark' && metrics.bgToken !== '#0b1210') findings.push(`${tag} DARK_BG_TOKEN: expected #0b1210, got "${metrics.bgToken}"`);
+          if (theme === 'dark' && metrics.bodyMiPrimary !== '#10b981') findings.push(`${tag} BODY_DARK_MIMAS_PRIMARY_LEAK: expected #10b981 on <body>, got "${metrics.bodyMiPrimary}"`);
+          if (metrics.hasNotificationBell) findings.push(`${tag} NOTIFICATION_BELL_STILL_MOUNTED: expected removed for Beta`);
           if (metrics.smallMobileInputs.length) findings.push(`${tag} IOS_ZOOM_INPUT(<16px): ${JSON.stringify(metrics.smallMobileInputs)}`);
           if (routeSpec.expectMiSelect && !metrics.hasMiSelect) findings.push(`${tag} MIMAS_SELECT_MISSING: expected <mi-select> in DOM`);
           if (routeSpec.expectMiHoverCard && !metrics.hasMiHoverCard) findings.push(`${tag} MIMAS_HOVER_CARD_MISSING: expected <mi-hover-card> in DOM`);
           if (routeSpec.expectMiDialogOpen && !metrics.hasMiDialogOpen) findings.push(`${tag} MIMAS_DIALOG_NOT_OPEN: expected <mi-dialog open> in DOM`);
+          if (routeSpec.openMockScorecard && !metrics.hasScorecard) findings.push(`${tag} MOCK_SCORECARD_NOT_OPEN: expected .mi-scorecard in DOM`);
+          if (routeSpec.openMockScorecard && metrics.scorecardRightClipPx > 2) findings.push(`${tag} MOCK_SCORECARD_CLIPPED: +${metrics.scorecardRightClipPx}px past viewport`);
 
           await context.close();
         }
