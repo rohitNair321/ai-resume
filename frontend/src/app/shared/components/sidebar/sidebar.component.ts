@@ -112,6 +112,7 @@ export class SidebarComponent extends CommonApp implements OnInit, OnDestroy {
 
   private readonly _onResize = this._handleResize.bind(this);
   private isBrowser: boolean;
+  private _wasAuthenticated = false;
 
   constructor(
     public override injector: Injector,
@@ -123,11 +124,17 @@ export class SidebarComponent extends CommonApp implements OnInit, OnDestroy {
     effect(() => {
       const authenticated = this.isAuthenticated();
       if (authenticated) {
+        this._wasAuthenticated = true;
         this.chatService.loadSessions().subscribe({
           error: () => this.chatService.chatSessions.set([])
         });
-      } else {
+      } else if (this._wasAuthenticated) {
+        this._wasAuthenticated = false;
         this.chatService.clearSessions();
+      } else {
+        // Initial unauthenticated mount: keep sidebar history empty without wiping guest sessionStorage analysis
+        this.chatService.chatSessions.set([]);
+        this.chatService.selectedSessionId.set(null);
       }
     }, { allowSignalWrites: true });
 

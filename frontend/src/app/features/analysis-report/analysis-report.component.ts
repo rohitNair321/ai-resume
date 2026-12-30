@@ -13,6 +13,7 @@ import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, RouterModule } from '@angular/router';
 import { Subscription, finalize } from 'rxjs';
 import { trigger, transition, style, animate } from '@angular/animations';
+import { miAlert } from '@mimas-ui/angular';
 import { CommonApp } from 'src/app/core/services/common';
 import { ActiveAnalysisPayload, AnalysisStateService } from 'src/app/core/services/analysis-state.service';
 import { FeatureFlagsService } from 'src/app/core/services/feature-flags.service';
@@ -95,8 +96,12 @@ export class AnalysisReportComponent extends CommonApp implements OnInit, OnDest
 
   private _paramSub: Subscription | null = null;
   private _isPromotingGuestReport = false;
+  private _promptingGuestLogin = false;
 
   readonly isAuthenticated = computed(() => this.authService.role() === 'USER');
+  readonly isGuestRetakeLocked = computed(
+    () => !this.isAuthenticated() && (this.attempts().length > 0 || this.analysisState.hasUsedGuestAssessment()),
+  );
   readonly hasJobDescription = computed(() => this.jobDescription().trim().length > 0);
   readonly isHighMatch = computed(() => (this.jobMatch()?.matchScore ?? 0) >= 70);
 
@@ -313,11 +318,42 @@ export class AnalysisReportComponent extends CommonApp implements OnInit, OnDest
     });
   }
 
-  /** Opens the timed assessment modal when resume-grounded questions are ready. */
-  startAssessment(): void {
+  /** Opens the timed assessment modal, or prompts guests to log in after their 1 free attempt. */
+  async startAssessment(): Promise<void> {
     if (!this.questions().length) return;
+    if (this.isGuestRetakeLocked()) {
+      await this.promptGuestLoginForRetake();
+      return;
+    }
     this.viewingAttempt.set(null);
     this.modalVisible.set(true);
+  }
+
+  /** Prompts guest users to log in before taking additional assessment attempts, preserving their report via returnUrl. */
+  async promptGuestLoginForRetake(): Promise<void> {
+    if (this._promptingGuestLogin) return;
+    this._promptingGuestLogin = true;
+    try {
+      const isRetake = this.attempts().length > 0;
+      const goToLogin = await miAlert({
+        variant: 'info',
+        title: isRetake ? 'Log in to retake this assessment' : 'Log in to unlock more assessments',
+        message: 'Guests get 1 free assessment attempt. Log in for free to unlock unlimited retakes, save your attempt history, and build a 4-week prep plan.',
+        confirmText: 'Log In',
+        cancelText: 'Not Now',
+        confirmVariant: 'success',
+        showCancel: true,
+        sound: false,
+      });
+      if (goToLogin) {
+        this.modalVisible.set(false);
+        this.viewingAttempt.set(null);
+        const returnUrl = `/analysis/${this.sessionId() || 'local'}`;
+        this.router.navigate(['/auth/login'], { queryParams: { returnUrl } });
+      }
+    } finally {
+      this._promptingGuestLogin = false;
+    }
   }
 
   /**
@@ -397,6 +433,9 @@ export class AnalysisReportComponent extends CommonApp implements OnInit, OnDest
 
   onAssessmentCompleted(attempt: AssessmentAttempt): void {
     const key = this._attemptsCacheKey(this.resumeData()?.id ?? null, this.sessionId());
+    if (!this.isAuthenticated()) {
+      this.analysisState.markGuestAssessmentUsed();
+    }
     this.attempts.update(list => {
       const next = [attempt, ...list.filter(a => a.id !== attempt.id)];
       this.analysisState.setCachedAssessments(key, next);

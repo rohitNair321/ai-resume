@@ -144,8 +144,9 @@
       <div class="ar-assessment-hero__cta">
         @if (questions().length > 0) {
         <button type="button" class="ar-btn ar-btn--primary ar-btn--lg"
+          [attr.aria-label]="isGuestRetakeLocked() ? 'Log in to retake assessment' : (attempts().length > 0 ? 'Retake Assessment' : 'Start Assessment')"
           (click)="startAssessment()">
-          <span class="material-icons" aria-hidden="true">play_arrow</span>
+          <span class="material-icons" aria-hidden="true">{{ isGuestRetakeLocked() ? 'lock' : 'play_arrow' }}</span>
           {{ attempts().length > 0 ? 'Retake Assessment' : 'Start Assessment' }}
         </button>
         } @else if (resumeData()?.id && isAuthenticated()) {
@@ -305,8 +306,10 @@
   [targetRole]="title()"
   [questionSetId]="questionSetId()"
   [isAuthenticated]="isAuthenticated()"
+  [retakeRequiresLogin]="isGuestRetakeLocked()"
   [attempts]="attempts()"
   [viewAttempt]="viewingAttempt()"
   (completed)="onAssessmentCompleted($event)"
+  (guestRetakeBlocked)="promptGuestLoginForRetake()"
   (closed)="onModalClosed()">
 </app-assessment-modal>

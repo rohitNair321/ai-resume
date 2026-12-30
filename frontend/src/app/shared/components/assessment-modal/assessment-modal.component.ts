@@ -58,6 +58,8 @@ export class AssessmentModalComponent implements OnChanges, OnDestroy {
   @Input() targetRole: string | null = null;
   @Input() questionSetId: string | null = null;
   @Input() isAuthenticated = false;
+  /** When true, guest retakes are locked and prompt the user to log in. */
+  @Input() retakeRequiresLogin = false;
   /** Recorded attempts for this analysis (newest first) shown as rolling latest-3 tabs inside the modal. */
   @Input() attempts: AssessmentAttempt[] = [];
   /** When provided, opens directly in Two-Column Split Scorecard replay mode. */
@@ -65,6 +67,7 @@ export class AssessmentModalComponent implements OnChanges, OnDestroy {
 
   @Output() closed = new EventEmitter<void>();
   @Output() completed = new EventEmitter<AssessmentAttempt>();
+  @Output() guestRetakeBlocked = new EventEmitter<void>();
 
   readonly phase = signal<ModalPhase>('active');
   readonly currentIndex = signal(0);
@@ -237,6 +240,9 @@ export class AssessmentModalComponent implements OnChanges, OnDestroy {
   @HostListener('document:keydown.escape', ['$event'])
   onEscape(event: KeyboardEvent): void {
     if (!this.visible) return;
+    if (event.defaultPrevented || (typeof document !== 'undefined' && document.querySelector('mi-alert[open]'))) {
+      return;
+    }
     if (this.phase() === 'active') {
       // Locked during active assessment — prevent accidental Escape dismiss
       event.preventDefault();
@@ -336,8 +342,17 @@ export class AssessmentModalComponent implements OnChanges, OnDestroy {
     }
   }
 
+  /** True when a guest has used their free assessment attempt and retaking requires logging in. */
+  get isRetakeLocked(): boolean {
+    return !this.isAuthenticated && (this.retakeRequiresLogin || this.totalRecordedAttempts() > 0);
+  }
+
   retakeFromScorecard(): void {
     if (!this.questions.length) return;
+    if (this.isRetakeLocked) {
+      this.guestRetakeBlocked.emit();
+      return;
+    }
     this._startFreshAssessment();
   }
 
