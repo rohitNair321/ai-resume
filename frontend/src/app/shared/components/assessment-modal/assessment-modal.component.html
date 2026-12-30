@@ -149,8 +149,10 @@
       </div>
       <div class="am-header__right">
         @if (questions.length > 0) {
-        <button type="button" class="am-btn am-btn--primary" (click)="retakeFromScorecard()">
-          <span class="material-icons" aria-hidden="true">replay</span> Retake
+        <button type="button" class="am-btn am-btn--primary"
+          [attr.aria-label]="isRetakeLocked ? 'Log in to retake assessment' : 'Retake assessment'"
+          (click)="retakeFromScorecard()">
+          <span class="material-icons" aria-hidden="true">{{ isRetakeLocked ? 'lock' : 'replay' }}</span> Retake
         </button>
         }
         <button type="button" class="am-btn am-btn--ghost" (click)="closeModal()">

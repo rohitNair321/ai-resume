@@ -22,6 +22,8 @@ export interface ActiveAnalysisPayload {
 }
 
 const STORAGE_KEY = 'prepai_active_analysis_v1';
+const GUEST_ASSESSMENTS_KEY = 'prepai_guest_assessments_v1';
+const GUEST_ASSESSMENT_USED_KEY = 'prepai_guest_assessment_used_v1';
 
 /**
  * Shared singleton Angular Signal store:
@@ -40,9 +42,13 @@ export class AnalysisStateService {
 
   private readonly _reportsBySession = signal<Record<string, ActiveAnalysisPayload>>({});
   private readonly _savedResumesCache = signal<SavedResumeSummary[] | null>(null);
-  private readonly _assessmentsCache = signal<Record<string, AssessmentAttempt[]>>({});
+  private readonly _assessmentsCache = signal<Record<string, AssessmentAttempt[]>>(this._readStoredAssessments());
+  private readonly _guestAssessmentUsed = signal<boolean>(this._readGuestAssessmentUsed());
   private readonly _tailorCache = signal<Record<string, any>>({});
   private readonly _coverLetterCache = signal<Record<string, string>>({});
+
+  /** True once a guest user has completed their 1 free assessment attempt in this browser session. */
+  readonly hasUsedGuestAssessment = this._guestAssessmentUsed.asReadonly();
 
   /** Stores the active analysis payload and indexes it by `sessionId` for instant revisit. */
   setAnalysis(payload: ActiveAnalysisPayload): void {
@@ -94,10 +100,52 @@ export class AnalysisStateService {
     return this._assessmentsCache()[cacheKey] ?? null;
   }
 
-  /** Stores assessment attempts in root Signal memory so navigating away & back never loses them. */
+  /** Stores assessment attempts in root Signal memory (and mirrors only local guest attempts to sessionStorage). */
   setCachedAssessments(cacheKey: string, attempts: AssessmentAttempt[]): void {
     if (!cacheKey) return;
     this._assessmentsCache.update(existing => ({ ...existing, [cacheKey]: attempts }));
+    const guestAttempts = attempts.filter(attempt => attempt.id.startsWith('local-')).slice(0, 3);
+    if (guestAttempts.length > 0) {
+      this._persistGuestAssessments(cacheKey, guestAttempts);
+    } else if (attempts.length > 0) {
+      // Authenticated DB attempts replaced guest local attempts — remove stale guest storage
+      this.clearGuestAssessmentStorage();
+    }
+  }
+
+  /** Records that the current guest browser session has used its 1 free assessment attempt. */
+  markGuestAssessmentUsed(): void {
+    this._guestAssessmentUsed.set(true);
+    try {
+      if (typeof sessionStorage !== 'undefined') {
+        sessionStorage.setItem(GUEST_ASSESSMENT_USED_KEY, '1');
+      }
+    } catch { /* quota / private mode */ }
+  }
+
+  /** Removes only persisted guest assessment keys from sessionStorage (safe during logout or post-login DB hydration). */
+  clearGuestAssessmentStorage(): void {
+    this._guestAssessmentUsed.set(false);
+    try {
+      if (typeof sessionStorage !== 'undefined') {
+        sessionStorage.removeItem(GUEST_ASSESSMENTS_KEY);
+        sessionStorage.removeItem(GUEST_ASSESSMENT_USED_KEY);
+      }
+    } catch { /* ignore */ }
+  }
+
+  /**
+   * Removes all persisted analysis snapshots from sessionStorage WITHOUT mutating Angular Signals
+   * (used by AuthService.logout() before hard redirect so protected views do not flash during teardown).
+   */
+  clearStoredSnapshot(): void {
+    try {
+      if (typeof sessionStorage !== 'undefined') {
+        sessionStorage.removeItem(STORAGE_KEY);
+        sessionStorage.removeItem(GUEST_ASSESSMENTS_KEY);
+        sessionStorage.removeItem(GUEST_ASSESSMENT_USED_KEY);
+      }
+    } catch { /* ignore */ }
   }
 
   /** Clears all in-memory user-scoped Signal caches and the sessionStorage snapshot. */
@@ -106,13 +154,10 @@ export class AnalysisStateService {
     this._reportsBySession.set({});
     this._savedResumesCache.set(null);
     this._assessmentsCache.set({});
+    this._guestAssessmentUsed.set(false);
     this._tailorCache.set({});
     this._coverLetterCache.set({});
-    try {
-      if (typeof sessionStorage !== 'undefined') {
-        sessionStorage.removeItem(STORAGE_KEY);
-      }
-    } catch { /* ignore */ }
+    this.clearStoredSnapshot();
   }
 
   private _readStored(): ActiveAnalysisPayload | null {
@@ -123,6 +168,35 @@ export class AnalysisStateService {
     } catch {
       return null;
     }
+  }
+
+  private _readStoredAssessments(): Record<string, AssessmentAttempt[]> {
+    try {
+      if (typeof sessionStorage === 'undefined') return {};
+      const raw = sessionStorage.getItem(GUEST_ASSESSMENTS_KEY);
+      const parsed = raw ? JSON.parse(raw) : null;
+      return parsed && typeof parsed === 'object' ? parsed : {};
+    } catch {
+      return {};
+    }
+  }
+
+  private _readGuestAssessmentUsed(): boolean {
+    try {
+      if (typeof sessionStorage === 'undefined') return false;
+      return sessionStorage.getItem(GUEST_ASSESSMENT_USED_KEY) === '1';
+    } catch {
+      return false;
+    }
+  }
+
+  private _persistGuestAssessments(cacheKey: string, attempts: AssessmentAttempt[]): void {
+    try {
+      if (typeof sessionStorage === 'undefined') return;
+      const existing = this._readStoredAssessments();
+      existing[cacheKey] = attempts;
+      sessionStorage.setItem(GUEST_ASSESSMENTS_KEY, JSON.stringify(existing));
+    } catch { /* quota / private mode */ }
   }
 
   private _key(resumeId: string, jd: string, extra = ''): string {

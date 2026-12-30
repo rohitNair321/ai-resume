@@ -6,6 +6,7 @@ import { AppService, UserRole } from 'src/app/core/services/app.service';
 import { LocalStorageService } from 'src/app/shared/services/local-storage.service';
 import { Router } from '@angular/router';
 import { ChatService } from 'src/app/core/services/chat.service';
+import { AnalysisStateService } from 'src/app/core/services/analysis-state.service';
 
 export interface RegisterRequest {
   name: string;
@@ -53,6 +54,7 @@ export class AuthService {
   private readonly router = inject(Router);
   public readonly appService = inject(AppService);
   private readonly chatService = inject(ChatService);
+  private readonly analysisState = inject(AnalysisStateService);
 
   role = signal<UserRole>(null);
   user = signal<AuthUser | null>(null);
@@ -278,8 +280,8 @@ export class AuthService {
     const finishRedirect = () => {
       try {
         this.localStorageService.clear();
+        this.analysisState.clearStoredSnapshot();
         if (typeof sessionStorage !== 'undefined') {
-          sessionStorage.removeItem('prepai_active_analysis_v1');
           sessionStorage.removeItem(AUTH_RETURN_URL_KEY);
         }
       } catch { /* storage unavailable */ }
