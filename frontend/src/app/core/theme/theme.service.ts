@@ -177,6 +177,12 @@ export class ThemeService {
       root.style.setProperty(`--${key}`, value);
     });
 
+    // Keep mobile Safari/Chrome browser status bar color synchronized with active Light/Dark mode
+    const themeColorMeta = document.querySelector('meta[name="theme-color"]');
+    if (themeColorMeta) {
+      themeColorMeta.setAttribute('content', tokens['background'] || (dark ? '#0B1210' : '#F8FAF9'));
+    }
+
     // Keep Mimas UI's global theme controller synchronized
     try {
       getMimasTheme().setMode(dark ? 'dark' : 'light');
