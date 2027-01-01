@@ -370,9 +370,11 @@
     font-size: 22px;
     color: var(--primary);
     margin-top: 2px;
+    flex-shrink: 0;
   }
-  strong { display: block; font-size: 0.92rem; color: var(--text-primary); margin-bottom: 0.15rem; }
-  p { margin: 0; font-size: 0.82rem; color: var(--text-secondary); line-height: 1.45; }
+  > div { min-width: 0; flex: 1; }
+  strong { display: block; font-size: 0.92rem; color: var(--text-primary); margin-bottom: 0.15rem; overflow-wrap: break-word; }
+  p { margin: 0; font-size: 0.82rem; color: var(--text-secondary); line-height: 1.45; overflow-wrap: break-word; }
 }
 .ar-guest-banner__actions {
   display: flex;
@@ -403,9 +405,11 @@
     font-size: 22px;
     color: var(--primary);
     margin-top: 2px;
+    flex-shrink: 0;
   }
-  strong { display: block; font-size: 0.9rem; color: var(--text-primary); margin-bottom: 0.15rem; }
-  p { margin: 0; font-size: 0.82rem; color: var(--text-secondary); line-height: 1.45; }
+  > div { min-width: 0; flex: 1; }
+  strong { display: block; font-size: 0.9rem; color: var(--text-primary); margin-bottom: 0.15rem; overflow-wrap: break-word; }
+  p { margin: 0; font-size: 0.82rem; color: var(--text-secondary); line-height: 1.45; overflow-wrap: break-word; }
 }
 
 .ar-mode-pill {
@@ -501,23 +505,44 @@
     padding: 1.05rem;
   }
 
-  .ar-assessment-hero {
+  .ar-assessment-hero,
+  .ar-guest-banner,
+  .ar-locked-cta,
+  .ar-handoff {
     flex-direction: column;
     align-items: stretch;
-    gap: 1rem;
+    gap: 0.9rem;
   }
 
-  .ar-assessment-hero__cta {
+  .ar-guest-banner,
+  .ar-locked-cta,
+  .ar-handoff {
+    padding: 1rem;
+  }
+
+  .ar-assessment-hero__cta,
+  .ar-guest-banner__actions,
+  .ar-handoff__actions {
     width: 100%;
-    .ar-btn {
-      width: 100%;
-      justify-content: center;
-    }
+  }
+
+  .ar-assessment-hero__cta .ar-btn,
+  .ar-locked-cta > .ar-btn {
+    width: 100%;
+    justify-content: center;
+  }
+
+  .ar-guest-banner__actions .ar-btn,
+  .ar-handoff__actions .ar-btn {
+    flex: 1 1 135px;
+    justify-content: center;
+    text-align: center;
   }
 
   .ar-assessment-hero__copy,
   .ar-guest-banner__copy,
   .ar-locked-cta__copy {
+    flex: none;
     min-width: 0;
     width: 100%;
   }
